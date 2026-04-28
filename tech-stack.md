@@ -7,7 +7,7 @@
 
 ## Backend
 - **Node.js** with **Express** and TypeScript — keeps the entire stack in one language, simple to set up REST APIs
-- **JWT** — for authentication
+- **Better Auth** — authentication with email/password and database sessions
 
 ## Database
 - **PostgreSQL** — relational data (tickets, users, categories) fits naturally into tables with foreign keys. Good for filtering/sorting queries
