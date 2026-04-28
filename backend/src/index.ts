@@ -20,6 +20,17 @@ app.get('/health', (_req, res) => {
   res.json({ status: 'ok' });
 });
 
+// Test routes — remove before production
+import { requireAuth, requireAdmin } from './middleware/auth.middleware';
+
+app.get('/test/protected', requireAuth, (req, res) => {
+  res.json({ message: 'Authenticated', user: req.user });
+});
+
+app.get('/test/admin', requireAdmin, (req, res) => {
+  res.json({ message: 'Admin access granted', user: req.user });
+});
+
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
 });

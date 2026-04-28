@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { auth } from '../lib/auth';
 import { fromNodeHeaders } from 'better-auth/node';
+import { Role } from '../enums/role.enum';
 
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {
   const session = await auth.api.getSession({
@@ -27,7 +28,7 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
     return;
   }
 
-  if (session.user.role !== 'ADMIN') {
+  if (session.user.role !== Role.ADMIN) {
     res.status(403).json({ error: 'Forbidden' });
     return;
   }

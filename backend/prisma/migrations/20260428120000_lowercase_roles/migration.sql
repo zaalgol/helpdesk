@@ -1,0 +1,2 @@
+ALTER TYPE "Role" RENAME VALUE 'ADMIN' TO 'admin';
+ALTER TYPE "Role" RENAME VALUE 'AGENT' TO 'agent';

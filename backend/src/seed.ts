@@ -1,5 +1,6 @@
 import { auth } from './lib/auth';
 import { prisma } from './lib/prisma';
+import { Role } from './enums/role.enum';
 import dotenv from 'dotenv';
 
 dotenv.config();
@@ -23,7 +24,7 @@ async function seed() {
 
   await prisma.user.update({
     where: { email },
-    data: { role: 'ADMIN' },
+    data: { role: Role.ADMIN },
   });
 
   console.log(`Admin seeded: ${email} / Admin1234!`);
