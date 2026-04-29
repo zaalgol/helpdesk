@@ -1,15 +1,37 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import rateLimit from 'express-rate-limit';
 import { toNodeHandler } from 'better-auth/node';
 import { auth } from './lib/auth';
+import { requireAuth, requireAdmin } from './middleware/auth.middleware';
 
 dotenv.config();
+
+// Startup validation — fail fast if required env vars are missing
+const REQUIRED_ENV_VARS = ['DATABASE_URL', 'BETTER_AUTH_SECRET', 'BETTER_AUTH_URL', 'TRUSTED_ORIGINS'];
+const missing = REQUIRED_ENV_VARS.filter((key) => !process.env[key]);
+if (missing.length > 0) {
+  console.error(`Missing required environment variables: ${missing.join(', ')}`);
+  process.exit(1);
+}
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.use(cors({ origin: 'http://localhost:5173', credentials: true }));
+// CORS — driven by TRUSTED_ORIGINS env var (comma-separated)
+const allowedOrigins = process.env.TRUSTED_ORIGINS!.split(',').map((o) => o.trim());
+app.use(cors({ origin: allowedOrigins, credentials: true }));
+
+// Rate limiting on auth endpoints
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20,
+  message: { error: 'Too many requests, please try again later.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use('/api/auth', authLimiter);
 
 // Better Auth must be mounted before express.json()
 app.all('/api/auth/{*any}', toNodeHandler(auth));
@@ -21,8 +43,6 @@ app.get('/health', (_req, res) => {
 });
 
 // Test routes — remove before production
-import { requireAuth, requireAdmin } from './middleware/auth.middleware';
-
 app.get('/test/protected', requireAuth, (req, res) => {
   res.json({ message: 'Authenticated', user: req.user });
 });

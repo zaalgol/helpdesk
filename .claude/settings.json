@@ -8,5 +8,25 @@
       "Bash(npm run:*)",
       "Bash(npx tsx:*)"
     ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "prompt",
+            "prompt": "A file was just written or edited. Review what changed and decide: does this change introduce anything that future Claude sessions should know about? This includes: new architectural patterns, new libraries added, new folder structure, new dev commands, key decisions made, or changes to how the app works at a high level. If yes, update CLAUDE.md at C:/code/claude/mosh/helpdesk/CLAUDE.md to reflect it concisely. If the change is routine (a bug fix, minor edit, test data), do nothing.",
+            "statusMessage": "Checking if CLAUDE.md needs updating..."
+          },
+          {
+            "type": "agent",
+            "prompt": "A source file was just written or edited. Read the file at tool_input.file_path and do a quick security scan: hardcoded secrets, missing auth checks, SQL/command/XSS injection, insecure config. Report only real findings with file, line, severity, and a one-line fix. If nothing found, stay silent. Skip non-source files except for hardcoded secrets.",
+            "statusMessage": "Quick security scan...",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
   }
 }
