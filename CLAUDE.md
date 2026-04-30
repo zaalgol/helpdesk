@@ -1,5 +1,12 @@
 # Helpdesk — Project Memory
 
+## Agent Rules
+
+- **E2e tests**: Any request to write, edit, or add Playwright e2e tests MUST be handled by the `e2e-test-writer` agent. Spawn it via the Agent tool — do not write e2e tests directly.
+- **Security review**: Any request for a full codebase security review MUST be handled by the `security-reviewer` agent. Spawn it via the Agent tool — do not perform codebase-wide security reviews inline.
+
+---
+
 ## What We're Building
 
 An AI-powered ticket management system for handling support emails. Students submit emails that become tickets. Agents classify, respond to, and resolve tickets. AI handles classification, summaries, and reply suggestions automatically.
@@ -9,18 +16,18 @@ An AI-powered ticket management system for handling support emails. Students sub
 ## Domain Rules
 
 ### Ticket Statuses
-- **Open** — received, awaiting action
-- **Resolved** — agent has responded/handled it
-- **Closed** — fully closed
+- **open** — received, awaiting action
+- **resolved** — agent has responded/handled it
+- **closed** — fully closed
 
 ### Ticket Categories (fixed, not user-configurable)
 - General Question
 - Technical Question
 - Refund Request
 
-### Roles
-- **Admin** — pre-seeded at deploy time; can create and manage agents
-- **Agent** — created by admin; handles tickets
+### Roles (`src/enums/role.enum.ts`)
+- **admin** — pre-seeded at deploy time; can create and manage agents
+- **agent** — created by admin; handles tickets
 
 ---
 
@@ -30,9 +37,9 @@ An AI-powered ticket management system for handling support emails. Students sub
 |------------|-----------|
 | Frontend   | React + TypeScript + Tailwind CSS + React Router |
 | Backend    | Node.js + Express + TypeScript |
-| Auth       | JWT |
+| Auth       | Better Auth (email/password, database sessions) |
 | Database   | PostgreSQL |
-| ORM        | Prisma |
+| ORM        | Prisma 7 + `@prisma/adapter-pg` (driver adapter required) |
 | AI         | Claude API (Anthropic) |
 | Email      | SendGrid or Mailgun (inbound via webhook, outbound via API) |
 | Deployment | Docker + cloud provider (AWS, Railway, etc.) |
@@ -44,21 +51,35 @@ An AI-powered ticket management system for handling support emails. Students sub
 ```
 helpdesk/
 ├── CLAUDE.md
-├── package.json              # root scripts (dev:backend, dev:frontend)
-├── project-scope.md
-├── tech-stack.md
-├── implementation-plan.md
+├── .mcp.json                         # context7 MCP (reads CONTEXT7_API_KEY from env)
+├── .claude/
+│   ├── settings.json                 # shared team permissions + hooks
+│   └── settings.local.json           # personal overrides (gitignored)
+├── package.json                      # root scripts (dev:backend, dev:frontend)
 ├── backend/
+│   ├── prisma/
+│   │   ├── schema.prisma             # all DB models
+│   │   └── migrations/               # migration history
 │   ├── src/
-│   │   └── index.ts          # Express entry point, /health route
-│   ├── package.json
-│   ├── tsconfig.json
-│   └── .env.example
+│   │   ├── enums/
+│   │   │   └── role.enum.ts          # Role enum: admin | agent
+│   │   ├── generated/prisma/         # auto-generated Prisma client (gitignored)
+│   │   ├── lib/
+│   │   │   ├── auth.ts               # Better Auth instance
+│   │   │   └── prisma.ts             # PrismaClient singleton (uses PrismaPg adapter)
+│   │   ├── middleware/
+│   │   │   └── auth.middleware.ts    # requireAuth, requireAdmin
+│   │   ├── types/
+│   │   │   └── express.d.ts          # extends req.user, req.session
+│   │   ├── seed.ts                   # seeds admin user via Better Auth API
+│   │   └── index.ts                  # Express entry point
+│   ├── .env                          # local secrets (gitignored)
+│   ├── .env.example                  # template for teammates
+│   └── prisma.config.ts              # Prisma config (reads DATABASE_URL)
 └── frontend/
     ├── src/
-    │   └── App.tsx            # Calls /health and displays API status
-    ├── package.json
-    └── tsconfig.json
+    │   └── App.tsx                   # calls /health, displays API status
+    └── vite.config.ts
 ```
 
 ---
@@ -71,9 +92,55 @@ npm run dev:backend
 
 # Frontend — http://localhost:5173
 npm run dev:frontend
+
+# Seed admin user (admin@helpdesk.com / Admin1234!)
+cd backend && npm run seed
+
+# Prisma
+cd backend && npx prisma migrate dev --name <name>
+cd backend && npx prisma generate
+cd backend && npx prisma studio
 ```
 
-Backend uses `tsx watch` for hot reload. Frontend uses Vite HMR.
+---
+
+## Key Patterns
+
+### Prisma Client
+Prisma 7 uses the `prisma-client` generator which requires a driver adapter:
+```ts
+import { PrismaPg } from '@prisma/adapter-pg'
+const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL! })
+new PrismaClient({ adapter })
+```
+Import path: `../generated/prisma/client` (not `../generated/prisma`).
+Always import `dotenv/config` at the top of `prisma.ts` so env vars load before the adapter.
+
+### Better Auth
+- Mounted at `app.all('/api/auth/{*any}', toNodeHandler(auth))` — **must be before `express.json()`**
+- Auth routes: `POST /api/auth/sign-in/email`, `POST /api/auth/sign-up/email`, `GET /api/auth/get-session`
+- Sessions are cookie-based (not Bearer tokens)
+- `role` exposed via `user.additionalFields` in auth config
+
+### Auth Middleware
+```ts
+import { requireAuth, requireAdmin } from './middleware/auth.middleware'
+app.get('/route', requireAuth, handler)    // any logged-in user
+app.get('/admin', requireAdmin, handler)   // admin only
+```
+
+---
+
+## Database Models
+
+| Model        | Purpose |
+|---|---|
+| `User`        | Admin and agent accounts (owned by Better Auth) |
+| `Session`     | Database sessions (managed by Better Auth) |
+| `Account`     | OAuth accounts (managed by Better Auth) |
+| `Verification`| Email verification tokens |
+| `Ticket`      | Support tickets |
+| `Message`     | Replies on a ticket |
 
 ---
 
@@ -81,8 +148,8 @@ Backend uses `tsx watch` for hot reload. Frontend uses Vite HMR.
 
 | Phase | Focus | Status |
 |-------|-------|--------|
-| 1 | Project foundation — setup, DB, env | In progress |
-| 2 | Authentication — login, JWT, protected routes | Not started |
+| 1 | Project foundation — setup, DB, env | Done |
+| 2 | Authentication — Better Auth, JWT, protected routes | Done |
 | 3 | User management — admin creates/manages agents | Not started |
 | 4 | Core ticket management — CRUD, status, replies | Not started |
 | 5 | Email integration — inbound webhooks, outbound replies | Not started |
@@ -98,8 +165,6 @@ See `implementation-plan.md` for full task breakdown per phase.
 
 - AI response workflow: auto-send vs. agent review before sending?
 - Routing: tickets assigned automatically by category, or agents pick from a pool?
-- Difference between Resolved and Closed: who triggers each, and can a student reopen?
-- Are categories fixed forever or should admin be able to add new ones?
+- Difference between resolved and closed: who triggers each, and can a student reopen?
 - Email provider final choice: SendGrid or Mailgun?
 - Final cloud deployment target
- 
