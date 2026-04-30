@@ -1,0 +1,194 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import request from 'supertest'
+import express from 'express'
+import usersRouter from './users'
+import { prisma } from '../lib/prisma'
+import { auth } from '../lib/auth'
+import { Role } from '../enums/role.enum'
+
+// prisma and auth are mocked globally via src/tests/setup.ts
+
+// Build a minimal Express app that bypasses real auth middleware
+// by injecting a pre-authenticated user onto req before the router.
+function buildApp(userRole: 'admin' | 'agent' | null) {
+  const app = express()
+  app.use(express.json())
+
+  // Stub the requireAdmin guard: replicate its logic using the mocked auth
+  // so we test the route handler behaviour, not the middleware itself.
+  // (Middleware is tested separately in auth.middleware.test.ts)
+  app.use('/api/users', (req, _res, next) => {
+    if (userRole) {
+      ;(req as any).user = { id: 'u-1', role: userRole }
+      ;(req as any).session = { id: 's-1' }
+    }
+    next()
+  })
+
+  // Mount the router with a mocked requireAdmin that reads from req.user
+  app.use('/api/users', usersRouter)
+  return app
+}
+
+// Shared admin session fixture used to satisfy requireAdmin in the router
+const adminSession = {
+  session: { id: 's-1', userId: 'u-1', token: 'tok', expiresAt: new Date() },
+  user: { id: 'u-1', name: 'Admin', email: 'admin@helpdesk.com', role: Role.ADMIN },
+}
+
+const agentSession = {
+  session: { id: 's-2', userId: 'u-2', token: 'tok2', expiresAt: new Date() },
+  user: { id: 'u-2', name: 'Agent', email: 'agent@example.com', role: Role.AGENT },
+}
+
+beforeEach(() => vi.clearAllMocks())
+
+// ---------------------------------------------------------------------------
+// GET /api/users
+// ---------------------------------------------------------------------------
+describe('GET /api/users', () => {
+  it('returns 200 and user list for admin', async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(adminSession as any)
+    const users = [
+      { id: 'u-1', name: 'Admin', email: 'admin@helpdesk.com', role: Role.ADMIN, createdAt: new Date() },
+      { id: 'u-2', name: 'Agent', email: 'agent@example.com', role: Role.AGENT, createdAt: new Date() },
+    ]
+    vi.mocked(prisma.user.findMany).mockResolvedValue(users as any)
+
+    const app = buildApp('admin')
+    const res = await request(app).get('/api/users')
+
+    expect(res.status).toBe(200)
+    expect(res.body).toHaveLength(2)
+    expect(res.body[0].email).toBe('admin@helpdesk.com')
+  })
+
+  it('returns 403 for agent role', async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(agentSession as any)
+
+    const app = buildApp('agent')
+    const res = await request(app).get('/api/users')
+
+    expect(res.status).toBe(403)
+  })
+
+  it('returns 401 for unauthenticated request', async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(null as any)
+
+    const app = buildApp(null)
+    const res = await request(app).get('/api/users')
+
+    expect(res.status).toBe(401)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// POST /api/users
+// ---------------------------------------------------------------------------
+describe('POST /api/users', () => {
+  it('returns 400 when required fields are missing', async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(adminSession as any)
+
+    const app = buildApp('admin')
+    const res = await request(app).post('/api/users').send({ name: 'Alice' })
+
+    expect(res.status).toBe(400)
+    expect(res.body.error).toMatch(/required/)
+  })
+
+  it('returns 409 when email already exists', async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(adminSession as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({ id: 'existing' } as any)
+
+    const app = buildApp('admin')
+    const res = await request(app)
+      .post('/api/users')
+      .send({ name: 'Alice', email: 'alice@example.com', password: 'pass123' })
+
+    expect(res.status).toBe(409)
+    expect(res.body.error).toMatch(/already exists/)
+  })
+
+  it('creates user and returns 201 with user data', async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(adminSession as any)
+    // No existing user
+    vi.mocked(prisma.user.findUnique)
+      .mockResolvedValueOnce(null)           // duplicate check
+      .mockResolvedValueOnce({               // fetch after creation
+        id: 'new-id',
+        name: 'Alice',
+        email: 'alice@example.com',
+        role: Role.AGENT,
+        createdAt: new Date(),
+      } as any)
+    vi.mocked(auth.api.signUpEmail).mockResolvedValue({} as any)
+
+    const app = buildApp('admin')
+    const res = await request(app)
+      .post('/api/users')
+      .send({ name: 'Alice', email: 'alice@example.com', password: 'Secret123!' })
+
+    expect(res.status).toBe(201)
+    expect(res.body.email).toBe('alice@example.com')
+    expect(res.body.role).toBe(Role.AGENT)
+  })
+
+  it('returns 403 for agent role', async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(agentSession as any)
+
+    const app = buildApp('agent')
+    const res = await request(app)
+      .post('/api/users')
+      .send({ name: 'X', email: 'x@x.com', password: 'pass' })
+
+    expect(res.status).toBe(403)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// DELETE /api/users/:id
+// ---------------------------------------------------------------------------
+describe('DELETE /api/users/:id', () => {
+  it('returns 404 when user does not exist', async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(adminSession as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(null)
+
+    const app = buildApp('admin')
+    const res = await request(app).delete('/api/users/nonexistent')
+
+    expect(res.status).toBe(404)
+    expect(res.body.error).toMatch(/not found/i)
+  })
+
+  it('returns 403 when trying to delete an admin user', async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(adminSession as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: 'u-1', role: 'admin' } as any)
+
+    const app = buildApp('admin')
+    const res = await request(app).delete('/api/users/u-1')
+
+    expect(res.status).toBe(403)
+    expect(res.body.error).toMatch(/admin/i)
+  })
+
+  it('deletes agent user and returns 204', async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(adminSession as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: 'u-2', role: Role.AGENT } as any)
+    vi.mocked(prisma.user.delete).mockResolvedValue({} as any)
+
+    const app = buildApp('admin')
+    const res = await request(app).delete('/api/users/u-2')
+
+    expect(res.status).toBe(204)
+    expect(vi.mocked(prisma.user.delete)).toHaveBeenCalledWith({ where: { id: 'u-2' } })
+  })
+
+  it('returns 403 for agent role', async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(agentSession as any)
+
+    const app = buildApp('agent')
+    const res = await request(app).delete('/api/users/u-2')
+
+    expect(res.status).toBe(403)
+  })
+})

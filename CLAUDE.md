@@ -3,6 +3,7 @@
 ## Agent Rules
 
 - **E2e tests**: Any request to write, edit, or add Playwright e2e tests MUST be handled by the `e2e-test-writer` agent. Spawn it via the Agent tool — do not write e2e tests directly.
+- **Unit tests**: Any request to write, edit, or add unit tests MUST be handled by the `unit-test-writer` agent. Spawn it via the Agent tool — do not write unit tests directly.
 - **Security review**: Any request for a full codebase security review MUST be handled by the `security-reviewer` agent. Spawn it via the Agent tool — do not perform codebase-wide security reviews inline.
 
 ---
