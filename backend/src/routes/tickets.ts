@@ -16,28 +16,82 @@ const router = Router();
 const SORTABLE_COLUMNS = ['id', 'subject', 'senderEmail', 'status', 'category', 'createdAt'] as const;
 type SortableColumn = typeof SORTABLE_COLUMNS[number];
 
-// GET /api/tickets — list all tickets
+const VALID_STATUSES = ['OPEN', 'RESOLVED', 'CLOSED'] as const;
+const VALID_CATEGORIES = ['GENERAL_QUESTION', 'TECHNICAL_QUESTION', 'REFUND_REQUEST'] as const;
+
+const PAGE_SIZE = 20;
+
+// GET /api/tickets — list tickets with sorting, search, filters, and pagination
 router.get('/', requireAuth, async (req, res) => {
-  const rawSortBy = req.query.sortBy;
-  const included = (SORTABLE_COLUMNS as readonly string[]).includes(rawSortBy as string);
-  console.log('[tickets] sortBy=%o included=%o sortDir=%o', rawSortBy, included, req.query.sortDir);
-  const sortBy: SortableColumn = included ? (rawSortBy as SortableColumn) : 'createdAt';
+  // Sorting
+  const rawSortBy = req.query.sortBy as string | undefined;
+  const sortBy: SortableColumn = (SORTABLE_COLUMNS as readonly string[]).includes(rawSortBy ?? '')
+    ? (rawSortBy as SortableColumn)
+    : 'createdAt';
   const sortDir = req.query.sortDir === 'asc' ? 'asc' : 'desc';
 
-  const tickets = await prisma.ticket.findMany({
-    select: {
-      id: true,
-      subject: true,
-      senderEmail: true,
-      senderName: true,
-      status: true,
-      category: true,
-      createdAt: true,
-      assignedTo: { select: { id: true, name: true } },
-    },
-    orderBy: { [sortBy]: sortDir },
-  });
-  res.json(tickets);
+  // Pagination
+  const rawPage = parseInt(req.query.page as string, 10);
+  const page = rawPage >= 1 ? rawPage : 1;
+
+  // Search (subject, senderEmail, senderName, id)
+  const search = typeof req.query.search === 'string' ? req.query.search.trim() : undefined;
+
+  // Filters
+  const rawStatus = req.query.status as string | undefined;
+  const rawCategory = req.query.category as string | undefined;
+
+  const status = rawStatus && (VALID_STATUSES as readonly string[]).includes(rawStatus)
+    ? rawStatus as typeof VALID_STATUSES[number]
+    : undefined;
+
+  const category = rawCategory === 'none'
+    ? null
+    : rawCategory && (VALID_CATEGORIES as readonly string[]).includes(rawCategory)
+      ? rawCategory as typeof VALID_CATEGORIES[number]
+      : undefined;
+
+  // Build where clause
+  const where: {
+    OR?: object[];
+    status?: string;
+    category?: string | null;
+  } = {};
+
+  if (search) {
+    const numId = parseInt(search, 10);
+    where.OR = [
+      { subject: { contains: search, mode: 'insensitive' } },
+      { senderEmail: { contains: search, mode: 'insensitive' } },
+      { senderName: { contains: search, mode: 'insensitive' } },
+      ...(isNaN(numId) ? [] : [{ id: numId }]),
+    ];
+  }
+
+  if (status !== undefined) where.status = status;
+  if (category !== undefined) where.category = category;
+
+  const [total, data] = await Promise.all([
+    prisma.ticket.count({ where }),
+    prisma.ticket.findMany({
+      where,
+      select: {
+        id: true,
+        subject: true,
+        senderEmail: true,
+        senderName: true,
+        status: true,
+        category: true,
+        createdAt: true,
+        assignedTo: { select: { id: true, name: true } },
+      },
+      orderBy: { [sortBy]: sortDir },
+      skip: (page - 1) * PAGE_SIZE,
+      take: PAGE_SIZE,
+    }),
+  ]);
+
+  res.json({ data, total, page, pageSize: PAGE_SIZE });
 });
 
 // GET /api/tickets/:id — get single ticket with messages
