@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+vi.mock('better-auth/crypto', () => ({ hashPassword: vi.fn().mockResolvedValue('hashed-pw') }))
 import request from 'supertest'
 import express from 'express'
 import usersRouter from './users'

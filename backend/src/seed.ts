@@ -28,6 +28,22 @@ async function seed() {
   });
 
   console.log(`Admin seeded: ${email} / Admin1234!`);
+
+  await prisma.ticket.create({
+    data: {
+      subject: 'Cannot access my account',
+      senderEmail: 'student@university.edu',
+      senderName: 'Jane Smith',
+      messages: {
+        create: {
+          body: 'Hi, I have been trying to log into my account for the past two days but keep getting an "invalid credentials" error. I have already tried resetting my password twice but the problem persists. Please help.',
+          fromEmail: 'student@university.edu',
+        },
+      },
+    },
+  });
+
+  console.log('Example ticket seeded.');
 }
 
 seed()

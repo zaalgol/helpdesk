@@ -307,6 +307,92 @@ p { margin: 0; }
   color: #fff;
 }
 
+/* ── Icon button (small) ── */
+.btn-icon-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.btn-icon-sm:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ── Row actions cell ── */
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* ── Field hint ── */
+.field-hint {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--text);
+}
+
+/* ── Ticket status badges ── */
+.badge-status-open {
+  background: color-mix(in srgb, #10b981 15%, transparent);
+  color: #10b981;
+}
+
+.badge-status-resolved {
+  background: color-mix(in srgb, #3b82f6 15%, transparent);
+  color: #3b82f6;
+}
+
+.badge-status-closed {
+  background: color-mix(in srgb, var(--text) 15%, transparent);
+  color: var(--text);
+}
+
+/* ── Sortable table headers ── */
+.th-sortable {
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.th-sortable:hover {
+  color: var(--accent);
+}
+
+.sort-icon {
+  margin-left: 0.3rem;
+  font-size: 0.75rem;
+  color: var(--accent);
+}
+
+.sort-icon--none {
+  color: var(--border);
+}
+
+/* ── Ticket table helpers ── */
+.ticket-id {
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.sender-email {
+  font-size: 0.78rem;
+  color: var(--text);
+}
+
+.text-muted {
+  color: var(--text);
+}
+
 /* ── Error text ── */
 .error {
   color: #dc2626;
@@ -337,34 +423,10 @@ p { margin: 0; }
 }
 
 /* ── Form inside modal ── */
-.form {
+.modal form {
   display: flex;
   flex-direction: column;
   gap: 1rem;
-}
-
-.form label {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--text-h);
-}
-
-.form input {
-  padding: 0.6rem 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 1rem;
-  background: var(--bg);
-  color: var(--text-h);
-  outline: none;
-  transition: border-color 0.15s;
-}
-
-.form input:focus {
-  border-color: var(--accent);
 }
 
 .form-actions {

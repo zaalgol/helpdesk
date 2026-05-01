@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import LoginPage from './pages/LoginPage'
 import HomePage from './pages/HomePage'
 import UsersPage from './pages/UsersPage'
+import TicketsPage from './pages/TicketsPage'
 import { useSession } from './lib/auth-client'
 import type { SessionUser } from './lib/auth-client'
 
@@ -34,6 +35,7 @@ export default function App() {
         <Route path="/login" element={<GuestRoute><LoginPage /></GuestRoute>} />
         <Route path="/" element={<ProtectedRoute><HomePage /></ProtectedRoute>} />
         <Route path="/users" element={<AdminRoute><UsersPage /></AdminRoute>} />
+        <Route path="/tickets" element={<ProtectedRoute><TicketsPage /></ProtectedRoute>} />
       </Routes>
     </BrowserRouter>
   )

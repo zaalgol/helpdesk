@@ -7,6 +7,10 @@ vi.mock('../lib/prisma', () => ({
       findUnique: vi.fn(),
       delete: vi.fn(),
       create: vi.fn(),
+      update: vi.fn(),
+    },
+    account: {
+      updateMany: vi.fn(),
     },
   },
 }))

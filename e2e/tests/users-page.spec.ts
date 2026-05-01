@@ -106,7 +106,7 @@ test.describe('Users page — create agent', () => {
     await page.click('.modal button[type="submit"]')
 
     await expect(page.locator('.modal')).toBeVisible()
-    await expect(page.locator('.modal .error')).toBeVisible()
+    await expect(page.locator('.modal .error-msg')).toBeVisible()
   })
 })
 
@@ -132,6 +132,137 @@ test.describe('Users page — delete agent', () => {
     await agentRow.locator('button.btn-danger-sm').click()
 
     await expect(agentRow).not.toBeVisible()
+  })
+
+  test('deleted agent does not reappear after a page reload', async ({ page }) => {
+    await login(page, 'admin@helpdesk.com', 'Admin1234!')
+    await expect(page).toHaveURL('/')
+    await page.goto('/users')
+    await expect(page.locator('h1')).toHaveText('Users')
+
+    await page.locator('button.btn-primary', { hasText: '+ New Agent' }).click()
+    await expect(page.locator('.modal')).toBeVisible()
+    await page.fill('.modal input[type="text"]', 'Soft Delete Test')
+    await page.fill('.modal input[type="email"]', 'softdelete@example.com')
+    await page.fill('.modal input[type="password"]', 'SoftDel1!')
+    await page.click('.modal button[type="submit"]')
+    await expect(page.locator('.modal')).not.toBeVisible()
+
+    const agentRow = page.locator('table.table tbody tr').filter({ hasText: 'softdelete@example.com' })
+    await expect(agentRow).toBeVisible()
+
+    page.on('dialog', dialog => dialog.accept())
+    await agentRow.locator('button.btn-danger-sm').click()
+
+    await expect(agentRow).not.toBeVisible()
+
+    await page.reload()
+    await expect(page.locator('table.table')).toBeVisible()
+
+    const reloadedRow = page.locator('table.table tbody tr').filter({ hasText: 'softdelete@example.com' })
+    await expect(reloadedRow).not.toBeVisible()
+  })
+})
+
+test.describe('Users page — edit agent', () => {
+  test('edit name only — new name appears in the table and modal closes', async ({ page }) => {
+    await login(page, 'admin@helpdesk.com', 'Admin1234!')
+    await expect(page).toHaveURL('/')
+    await page.goto('/users')
+    await expect(page.locator('h1')).toHaveText('Users')
+
+    // Create an agent first
+    await page.locator('button.btn-primary', { hasText: '+ New Agent' }).click()
+    await expect(page.locator('.modal')).toBeVisible()
+    await page.fill('.modal input[type="text"]', 'Original Name')
+    await page.fill('.modal input[type="email"]', 'editname@example.com')
+    await page.fill('.modal input[type="password"]', 'EditMe1!')
+    await page.click('.modal button[type="submit"]')
+    await expect(page.locator('.modal')).not.toBeVisible()
+
+    const agentRow = page.locator('table.table tbody tr').filter({ hasText: 'editname@example.com' })
+    await expect(agentRow).toBeVisible()
+
+    // Open the edit modal
+    await agentRow.locator('button.btn-icon-sm[title="Edit"]').click()
+    await expect(page.locator('.modal')).toBeVisible()
+    await expect(page.locator('.modal h2')).toHaveText('Edit Agent')
+
+    // Change name only
+    await page.fill('#edit-name', 'Updated Name')
+    await page.click('.modal button[type="submit"]')
+
+    await expect(page.locator('.modal')).not.toBeVisible()
+    const updatedRow = page.locator('table.table tbody tr').filter({ hasText: 'editname@example.com' })
+    await expect(updatedRow).toBeVisible()
+    await expect(updatedRow).toContainText('Updated Name')
+  })
+
+  test('edit with duplicate email — modal stays open with error message', async ({ page }) => {
+    await login(page, 'admin@helpdesk.com', 'Admin1234!')
+    await expect(page).toHaveURL('/')
+    await page.goto('/users')
+    await expect(page.locator('h1')).toHaveText('Users')
+
+    // Create an agent first
+    await page.locator('button.btn-primary', { hasText: '+ New Agent' }).click()
+    await expect(page.locator('.modal')).toBeVisible()
+    await page.fill('.modal input[type="text"]', 'Conflict Agent')
+    await page.fill('.modal input[type="email"]', 'conflictagent@example.com')
+    await page.fill('.modal input[type="password"]', 'Conflict1!')
+    await page.click('.modal button[type="submit"]')
+    await expect(page.locator('.modal')).not.toBeVisible()
+
+    const agentRow = page.locator('table.table tbody tr').filter({ hasText: 'conflictagent@example.com' })
+    await expect(agentRow).toBeVisible()
+
+    // Open the edit modal
+    await agentRow.locator('button.btn-icon-sm[title="Edit"]').click()
+    await expect(page.locator('.modal')).toBeVisible()
+    await expect(page.locator('.modal h2')).toHaveText('Edit Agent')
+
+    // Change email to admin's email (duplicate)
+    await page.fill('#edit-email', 'admin@helpdesk.com')
+    await page.click('.modal button[type="submit"]')
+
+    // Modal should stay open and show an error
+    await expect(page.locator('.modal')).toBeVisible()
+    await expect(page.locator('.modal .error-msg')).toBeVisible()
+  })
+
+  test('password field is optional — modal closes and name is updated', async ({ page }) => {
+    await login(page, 'admin@helpdesk.com', 'Admin1234!')
+    await expect(page).toHaveURL('/')
+    await page.goto('/users')
+    await expect(page.locator('h1')).toHaveText('Users')
+
+    // Create an agent first
+    await page.locator('button.btn-primary', { hasText: '+ New Agent' }).click()
+    await expect(page.locator('.modal')).toBeVisible()
+    await page.fill('.modal input[type="text"]', 'No Password Change')
+    await page.fill('.modal input[type="email"]', 'nopasschange@example.com')
+    await page.fill('.modal input[type="password"]', 'NoPass1!')
+    await page.click('.modal button[type="submit"]')
+    await expect(page.locator('.modal')).not.toBeVisible()
+
+    const agentRow = page.locator('table.table tbody tr').filter({ hasText: 'nopasschange@example.com' })
+    await expect(agentRow).toBeVisible()
+
+    // Open the edit modal
+    await agentRow.locator('button.btn-icon-sm[title="Edit"]').click()
+    await expect(page.locator('.modal')).toBeVisible()
+    await expect(page.locator('.modal h2')).toHaveText('Edit Agent')
+
+    // Change name only, leave password blank
+    await page.fill('#edit-name', 'Name Only Change')
+    // #edit-password is left empty intentionally
+
+    await page.click('.modal button[type="submit"]')
+
+    await expect(page.locator('.modal')).not.toBeVisible()
+    const updatedRow = page.locator('table.table tbody tr').filter({ hasText: 'nopasschange@example.com' })
+    await expect(updatedRow).toBeVisible()
+    await expect(updatedRow).toContainText('Name Only Change')
   })
 })
 

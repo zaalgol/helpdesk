@@ -17,6 +17,7 @@ export default function HomePage() {
       <nav className="navbar">
         <span className="nav-brand">Helpdesk</span>
         <div className="nav-user">
+          <a href="/tickets" className="nav-link">Tickets</a>
           {isAdmin && <a href="/users" className="nav-link">Users</a>}
           <span className="nav-name">{session?.user.name}</span>
           <button className="btn-outline" onClick={handleSignOut}>Sign out</button>

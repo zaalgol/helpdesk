@@ -1,13 +1,29 @@
 import { Router } from 'express';
+import { z } from 'zod';
+import { hashPassword } from 'better-auth/crypto';
 import { auth } from '../lib/auth';
 import { prisma } from '../lib/prisma';
 import { requireAdmin } from '../middleware/auth.middleware';
+import { validate } from '../middleware/validate.middleware';
+
+const createUserSchema = z.object({
+  name: z.string().min(3, 'Name must be at least 3 characters'),
+  email: z.string().email('Invalid email address'),
+  password: z.string().min(8, 'Password must be at least 8 characters'),
+});
+
+const updateUserSchema = z.object({
+  name: z.string().min(3, 'Name must be at least 3 characters'),
+  email: z.string().email('Invalid email address'),
+  password: z.string().min(8, 'Password must be at least 8 characters').optional(),
+});
 
 const router = Router();
 
 // GET /api/users — list all users (admin only)
 router.get('/', requireAdmin, async (_req, res) => {
   const users = await prisma.user.findMany({
+    where: { deletedAt: null },
     select: { id: true, name: true, email: true, role: true, createdAt: true },
     orderBy: { createdAt: 'desc' },
   });
@@ -15,13 +31,8 @@ router.get('/', requireAdmin, async (_req, res) => {
 });
 
 // POST /api/users — create a new agent (admin only)
-router.post('/', requireAdmin, async (req, res) => {
+router.post('/', requireAdmin, validate(createUserSchema), async (req, res) => {
   const { name, email, password } = req.body;
-
-  if (!name || !email || !password) {
-    res.status(400).json({ error: 'name, email, and password are required' });
-    return;
-  }
 
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) {
@@ -39,9 +50,45 @@ router.post('/', requireAdmin, async (req, res) => {
   res.status(201).json(user);
 });
 
+// PATCH /api/users/:id — update an agent (admin only)
+router.patch('/:id', requireAdmin, validate(updateUserSchema), async (req, res) => {
+  const { id } = req.params;
+  const { name, email, password } = req.body;
+
+  const user = await prisma.user.findUnique({ where: { id } });
+  if (!user || user.deletedAt) {
+    res.status(404).json({ error: 'User not found' });
+    return;
+  }
+
+  if (email !== user.email) {
+    const existing = await prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      res.status(409).json({ error: 'A user with that email already exists' });
+      return;
+    }
+  }
+
+  const updated = await prisma.user.update({
+    where: { id },
+    data: { name, email },
+    select: { id: true, name: true, email: true, role: true, createdAt: true },
+  });
+
+  if (password) {
+    const hashed = await hashPassword(password);
+    await prisma.account.updateMany({
+      where: { userId: id, providerId: 'credential' },
+      data: { password: hashed },
+    });
+  }
+
+  res.json(updated);
+});
+
 // DELETE /api/users/:id — delete an agent (admin only)
 router.delete('/:id', requireAdmin, async (req, res) => {
-  const { id } = req.params;
+  const id = req.params.id as string;
 
   const user = await prisma.user.findUnique({ where: { id } });
   if (!user) {
@@ -54,7 +101,7 @@ router.delete('/:id', requireAdmin, async (req, res) => {
     return;
   }
 
-  await prisma.user.delete({ where: { id } });
+  await prisma.user.update({ where: { id }, data: { deletedAt: new Date() } });
   res.status(204).send();
 });
 

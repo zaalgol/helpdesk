@@ -6,6 +6,7 @@ import { toNodeHandler } from 'better-auth/node';
 import { auth } from './lib/auth';
 import { requireAuth, requireAdmin } from './middleware/auth.middleware';
 import usersRouter from './routes/users';
+import ticketsRouter from './routes/tickets';
 
 dotenv.config({ path: process.env.NODE_ENV === 'test' ? '.env.test' : '.env' });
 
@@ -42,6 +43,7 @@ app.all('/api/auth/{*any}', toNodeHandler(auth));
 app.use(express.json());
 
 app.use('/api/users', usersRouter);
+app.use('/api/tickets', ticketsRouter);
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok' });

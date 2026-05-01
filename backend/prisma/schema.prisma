@@ -35,6 +35,7 @@ model User {
   role          Role      @default(agent)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
 
   sessions Session[]
   accounts Account[]
@@ -83,7 +84,7 @@ model Verification {
 // ─── App models ───────────────────────────────────────────────────────────────
 
 model Ticket {
-  id           String          @id @default(cuid())
+  id           Int             @id @default(autoincrement())
   subject      String
   senderEmail  String
   senderName   String?
@@ -103,7 +104,7 @@ model Message {
   fromEmail   String
   sentByAgent Boolean  @default(false)
   ticket      Ticket   @relation(fields: [ticketId], references: [id])
-  ticketId    String
+  ticketId    Int
   author      User?    @relation(fields: [authorId], references: [id])
   authorId    String?
   createdAt   DateTime @default(now())

@@ -41,6 +41,7 @@ An AI-powered ticket management system for handling support emails. Students sub
 | Auth       | Better Auth (email/password, database sessions) |
 | Database   | PostgreSQL |
 | ORM        | Prisma 7 + `@prisma/adapter-pg` (driver adapter required) |
+| Validation | Zod — backend request bodies via `validate` middleware; frontend forms via `zodResolver` + React Hook Form |
 | AI         | Claude API (Anthropic) |
 | Email      | SendGrid or Mailgun (inbound via webhook, outbound via API) |
 | Deployment | Docker + cloud provider (AWS, Railway, etc.) |
@@ -128,6 +129,38 @@ Always import `dotenv/config` at the top of `prisma.ts` so env vars load before 
 import { requireAuth, requireAdmin } from './middleware/auth.middleware'
 app.get('/route', requireAuth, handler)    // any logged-in user
 app.get('/admin', requireAdmin, handler)   // admin only
+```
+
+### Request Validation (Backend)
+Use the `validate` middleware with a Zod schema. It parses `req.body`, returns `400` with the first error message on failure, and replaces `req.body` with the parsed (typed) data on success.
+
+```ts
+import { z } from 'zod';
+import { validate } from '../middleware/validate.middleware';
+
+const schema = z.object({
+  name: z.string().min(3, 'Name must be at least 3 characters'),
+  email: z.string().email('Invalid email address'),
+});
+
+router.post('/', requireAdmin, validate(schema), async (req, res) => {
+  const { name, email } = req.body; // typed and validated
+});
+```
+
+### Form Validation (Frontend)
+Use Zod schemas with React Hook Form via `zodResolver`. Show inline errors with `.field-error` under each input, and apply the `.invalid` CSS class to inputs with errors.
+
+```ts
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
+
+const schema = z.object({ email: z.string().email('Invalid email') })
+type FormData = z.infer<typeof schema>
+
+const { register, handleSubmit, formState: { errors } } =
+  useForm<FormData>({ resolver: zodResolver(schema), mode: 'onChange' })
 ```
 
 ---
