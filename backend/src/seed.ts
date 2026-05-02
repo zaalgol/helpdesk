@@ -27,7 +27,7 @@ async function seed() {
     data: { role: Role.ADMIN },
   });
 
-  console.log(`Admin seeded: ${email} / Admin1234!`);
+  console.log(`Admin seeded: ${email}`);
 
   await prisma.ticket.create({
     data: {

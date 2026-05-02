@@ -42,7 +42,7 @@ const agentSession = {
   user: { id: 'u-2', name: 'Agent', email: 'agent@example.com', role: Role.AGENT },
 }
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => vi.resetAllMocks())
 
 // ---------------------------------------------------------------------------
 // GET /api/users
@@ -94,7 +94,7 @@ describe('POST /api/users', () => {
     const res = await request(app).post('/api/users').send({ name: 'Alice' })
 
     expect(res.status).toBe(400)
-    expect(res.body.error).toMatch(/required/)
+    expect(res.body.error).toMatch(/invalid input/i)
   })
 
   it('returns 409 when email already exists', async () => {
@@ -104,7 +104,7 @@ describe('POST /api/users', () => {
     const app = buildApp('admin')
     const res = await request(app)
       .post('/api/users')
-      .send({ name: 'Alice', email: 'alice@example.com', password: 'pass123' })
+      .send({ name: 'Alice', email: 'alice@example.com', password: 'pass1234' })
 
     expect(res.status).toBe(409)
     expect(res.body.error).toMatch(/already exists/)
@@ -175,13 +175,15 @@ describe('DELETE /api/users/:id', () => {
   it('deletes agent user and returns 204', async () => {
     vi.mocked(auth.api.getSession).mockResolvedValue(adminSession as any)
     vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: 'u-2', role: Role.AGENT } as any)
-    vi.mocked(prisma.user.delete).mockResolvedValue({} as any)
+    vi.mocked(prisma.user.update).mockResolvedValue({} as any)
 
     const app = buildApp('admin')
     const res = await request(app).delete('/api/users/u-2')
 
     expect(res.status).toBe(204)
-    expect(vi.mocked(prisma.user.delete)).toHaveBeenCalledWith({ where: { id: 'u-2' } })
+    expect(vi.mocked(prisma.user.update)).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'u-2' } })
+    )
   })
 
   it('returns 403 for agent role', async () => {
