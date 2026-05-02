@@ -8,6 +8,9 @@ export const auth = betterAuth({
     provider: 'postgresql',
   }),
   trustedOrigins: (process.env.TRUSTED_ORIGINS ?? '').split(',').filter(Boolean),
+  rateLimit: {
+    enabled: process.env.NODE_ENV !== 'test',
+  },
   emailAndPassword: {
     enabled: true,
   },

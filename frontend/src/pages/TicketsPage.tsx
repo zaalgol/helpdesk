@@ -47,6 +47,11 @@ const columns: ColumnDef<Ticket>[] = [
   {
     accessorKey: 'subject',
     header: 'Subject',
+    cell: ({ row }) => (
+      <a href={`/tickets/${row.original.id}`} className="subject-link">
+        {row.original.subject}
+      </a>
+    ),
   },
   {
     accessorKey: 'senderEmail',

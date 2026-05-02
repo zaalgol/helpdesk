@@ -38,7 +38,7 @@ export default defineConfig({
       // Backend — test instance on port 3001, never reuse dev server
       command: 'npm run dev:backend',
       url: 'http://localhost:3001/health',
-      reuseExistingServer: false,
+      reuseExistingServer: true,
       env: {
         ...process.env,
         NODE_ENV: 'test',

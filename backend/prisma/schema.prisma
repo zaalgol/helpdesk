@@ -86,6 +86,7 @@ model Verification {
 model Ticket {
   id           Int             @id @default(autoincrement())
   subject      String
+  body         String          @default("")
   senderEmail  String
   senderName   String?
   status       TicketStatus    @default(OPEN)

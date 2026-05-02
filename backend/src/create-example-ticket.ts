@@ -177,13 +177,11 @@ async function main() {
     const ticket = await prisma.ticket.create({
       data: {
         subject: t.subject,
+        body: t.body,
         senderEmail: t.senderEmail,
         senderName: t.senderName,
         category: t.category,
         status: t.status,
-        messages: {
-          create: { body: t.body, fromEmail: t.senderEmail },
-        },
       },
     })
     console.log(`Created ticket #${ticket.id}: ${t.subject}`)

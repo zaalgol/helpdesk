@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { hashPassword } from 'better-auth/crypto';
 import { auth } from '../lib/auth';
 import { prisma } from '../lib/prisma';
-import { requireAdmin } from '../middleware/auth.middleware';
+import { requireAuth, requireAdmin } from '../middleware/auth.middleware';
 import { validate } from '../middleware/validate.middleware';
 
 const createUserSchema = z.object({
@@ -19,6 +19,16 @@ const updateUserSchema = z.object({
 });
 
 const router = Router();
+
+// GET /api/users/agents — list active agents (any authenticated user)
+router.get('/agents', requireAuth, async (_req, res) => {
+  const agents = await prisma.user.findMany({
+    where: { deletedAt: null, role: 'agent' },
+    select: { id: true, name: true },
+    orderBy: { name: 'asc' },
+  });
+  res.json(agents);
+});
 
 // GET /api/users — list all users (admin only)
 router.get('/', requireAdmin, async (_req, res) => {

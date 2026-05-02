@@ -7,8 +7,9 @@ import { validate } from '../middleware/validate.middleware';
 const updateTicketSchema = z.object({
   status: z.enum(['OPEN', 'RESOLVED', 'CLOSED']).optional(),
   category: z.enum(['GENERAL_QUESTION', 'TECHNICAL_QUESTION', 'REFUND_REQUEST']).nullable().optional(),
-}).refine(d => d.status !== undefined || d.category !== undefined, {
-  message: 'At least one of status or category is required',
+  assignedToId: z.string().nullable().optional(),
+}).refine(d => d.status !== undefined || d.category !== undefined || d.assignedToId !== undefined, {
+  message: 'At least one of status, category, or assignedToId is required',
 });
 
 const router = Router();
@@ -105,7 +106,10 @@ router.get('/:id', requireAuth, async (req, res) => {
   const ticket = await prisma.ticket.findUnique({
     where: { id },
     include: {
-      messages: { orderBy: { createdAt: 'asc' } },
+      messages: {
+        orderBy: { createdAt: 'asc' },
+        include: { author: { select: { id: true, name: true, role: true } } },
+      },
       assignedTo: { select: { id: true, name: true } },
     },
   });
@@ -148,6 +152,39 @@ router.patch('/:id', requireAuth, validate(updateTicketSchema), async (req, res)
   });
 
   res.json(ticket);
+});
+
+const createMessageSchema = z.object({
+  body: z.string().min(1, 'Reply cannot be empty'),
+});
+
+// POST /api/tickets/:id/messages — add a reply to a ticket
+router.post('/:id/messages', requireAuth, validate(createMessageSchema), async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) {
+    res.status(400).json({ error: 'Invalid ticket ID' });
+    return;
+  }
+
+  const ticket = await prisma.ticket.findUnique({ where: { id } });
+  if (!ticket) {
+    res.status(404).json({ error: 'Ticket not found' });
+    return;
+  }
+
+  const user = req.user!;
+  const message = await prisma.message.create({
+    data: {
+      body: req.body.body,
+      fromEmail: user.email,
+      sentByAgent: true,
+      ticketId: id,
+      authorId: user.id,
+    },
+    include: { author: { select: { id: true, name: true } } },
+  });
+
+  res.status(201).json(message);
 });
 
 export default router;
