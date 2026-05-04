@@ -1,3 +1,5 @@
+import { vi } from 'vitest'
+
 // Global test setup for backend unit tests
 // Prisma is mocked globally — no real DB connections are made in unit tests
 vi.mock('../lib/prisma', () => ({
@@ -12,6 +14,13 @@ vi.mock('../lib/prisma', () => ({
     account: {
       updateMany: vi.fn(),
     },
+    session: {
+      deleteMany: vi.fn(),
+    },
+    ticket: {
+      updateMany: vi.fn(),
+    },
+    $transaction: vi.fn((operations: Promise<unknown>[]) => Promise.all(operations)),
   },
 }))
 

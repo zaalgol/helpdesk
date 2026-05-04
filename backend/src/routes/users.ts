@@ -41,10 +41,28 @@ router.get('/', requireAdmin, async (_req, res) => {
 });
 
 // POST /api/users — create a new agent (admin only)
+// If the email belongs to a soft-deleted user, restore that user instead.
 router.post('/', requireAdmin, validate(createUserSchema), async (req, res) => {
   const { name, email, password } = req.body;
 
   const existing = await prisma.user.findUnique({ where: { email } });
+
+  if (existing && existing.deletedAt) {
+    // Restore the previously deleted agent: update name, reset password, clear deletedAt.
+    const hashed = await hashPassword(password);
+    await prisma.account.updateMany({
+      where: { userId: existing.id, providerId: 'credential' },
+      data: { password: hashed },
+    });
+    const restored = await prisma.user.update({
+      where: { id: existing.id },
+      data: { name, deletedAt: null },
+      select: { id: true, name: true, email: true, role: true, createdAt: true },
+    });
+    res.status(201).json(restored);
+    return;
+  }
+
   if (existing) {
     res.status(409).json({ error: 'A user with that email already exists' });
     return;
@@ -56,6 +74,10 @@ router.post('/', requireAdmin, validate(createUserSchema), async (req, res) => {
     where: { email },
     select: { id: true, name: true, email: true, role: true, createdAt: true },
   });
+  if (!user) {
+    res.status(500).json({ error: 'User creation failed' });
+    return;
+  }
 
   res.status(201).json(user);
 });
@@ -71,9 +93,18 @@ router.patch('/:id', requireAdmin, validate(updateUserSchema), async (req, res) 
     return;
   }
 
+  if (user.role === 'admin') {
+    res.status(403).json({ error: 'Cannot edit admin users' });
+    return;
+  }
+
   if (email !== user.email) {
-    const existing = await prisma.user.findUnique({ where: { email } });
-    if (existing) {
+    const emailOwner = await prisma.user.findUnique({ where: { email } });
+    if (emailOwner && emailOwner.deletedAt) {
+      res.status(409).json({ error: 'That email belongs to a deleted user. Re-create that agent to restore them.' });
+      return;
+    }
+    if (emailOwner) {
       res.status(409).json({ error: 'A user with that email already exists' });
       return;
     }
@@ -87,21 +118,25 @@ router.patch('/:id', requireAdmin, validate(updateUserSchema), async (req, res) 
 
   if (password) {
     const hashed = await hashPassword(password);
-    await prisma.account.updateMany({
+    const { count } = await prisma.account.updateMany({
       where: { userId: id, providerId: 'credential' },
       data: { password: hashed },
     });
+    if (count === 0) {
+      res.status(500).json({ error: 'Failed to update password: credential account not found' });
+      return;
+    }
   }
 
   res.json(updated);
 });
 
-// DELETE /api/users/:id — delete an agent (admin only)
+// DELETE /api/users/:id — soft-delete an agent (admin only)
 router.delete('/:id', requireAdmin, async (req, res) => {
-  const id = req.params.id as string;
+  const { id } = req.params;
 
   const user = await prisma.user.findUnique({ where: { id } });
-  if (!user) {
+  if (!user || user.deletedAt) {
     res.status(404).json({ error: 'User not found' });
     return;
   }
@@ -113,6 +148,7 @@ router.delete('/:id', requireAdmin, async (req, res) => {
 
   await prisma.$transaction([
     prisma.ticket.updateMany({ where: { assignedToId: id }, data: { assignedToId: null } }),
+    prisma.session.deleteMany({ where: { userId: id } }),
     prisma.user.update({ where: { id }, data: { deletedAt: new Date() } }),
   ]);
   res.status(204).send();

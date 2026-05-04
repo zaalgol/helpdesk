@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
-import { signOut } from '../lib/auth-client'
+import NavBar from '../components/NavBar'
+import api from '../lib/api'
 import CreateAgentModal, { type CreateForm } from './CreateAgentModal'
 import EditAgentModal, { type EditForm } from './EditAgentModal'
 
@@ -13,8 +13,6 @@ interface User {
   role: string
   createdAt: string
 }
-
-const api = axios.create({ baseURL: '/api', withCredentials: true })
 
 function fetchUsers(): Promise<User[]> {
   return api.get<User[]>('/users').then(r => r.data)
@@ -41,7 +39,6 @@ function PencilIcon() {
 }
 
 export default function UsersPage() {
-  const navigate = useNavigate()
   const qc = useQueryClient()
   const [showCreate, setShowCreate] = useState(false)
   const [createError, setCreateError] = useState('')
@@ -59,6 +56,7 @@ export default function UsersPage() {
       qc.setQueryData<User[]>(['users'], prev => [newUser, ...(prev ?? [])])
       setShowCreate(false)
     },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['users'] }),
     onError: (err) => {
       const msg = axios.isAxiosError(err) ? err.response?.data?.error : null
       setCreateError(msg ?? 'Failed to create user')
@@ -80,6 +78,7 @@ export default function UsersPage() {
       )
       setEditingUser(null)
     },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['users'] }),
     onError: (err) => {
       const msg = axios.isAxiosError(err) ? err.response?.data?.error : null
       setEditError(msg ?? 'Failed to update user')
@@ -91,16 +90,12 @@ export default function UsersPage() {
     onSuccess: (_data, id) => {
       qc.setQueryData<User[]>(['users'], prev => (prev ?? []).filter(u => u.id !== id))
     },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['users'] }),
     onError: (err) => {
       const msg = axios.isAxiosError(err) ? err.response?.data?.error : null
       alert(msg ?? 'Failed to delete user')
     },
   })
-
-  async function handleSignOut() {
-    await signOut()
-    navigate('/login')
-  }
 
   function openCreate() {
     setCreateError('')
@@ -124,14 +119,7 @@ export default function UsersPage() {
 
   return (
     <div className="page">
-      <nav className="navbar">
-        <span className="nav-brand">Helpdesk</span>
-        <div className="nav-user">
-          <a href="/dashboard" className="nav-link">Dashboard</a>
-          <a href="/tickets" className="nav-link">Tickets</a>
-          <button className="btn-outline" onClick={handleSignOut}>Sign out</button>
-        </div>
-      </nav>
+      <NavBar />
 
       <main className="main-content">
         <div className="page-header">
@@ -173,7 +161,13 @@ export default function UsersPage() {
           <tbody>
             {isLoading
               ? Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={i} />)
-              : (users ?? []).map(user => (
+              : (users ?? []).length === 0
+                ? (
+                  <tr>
+                    <td colSpan={5} className="empty-state">No agents found.</td>
+                  </tr>
+                )
+                : (users ?? []).map(user => (
                   <tr key={user.id}>
                     <td>{user.name}</td>
                     <td>{user.email}</td>

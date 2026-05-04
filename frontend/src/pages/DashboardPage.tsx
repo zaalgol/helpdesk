@@ -1,8 +1,6 @@
-import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { useSession, signOut } from '../lib/auth-client'
-import type { SessionUser } from '../lib/auth-client'
-import axios from 'axios'
+import NavBar from '../components/NavBar'
+import api from '../lib/api'
 
 interface DashboardStats {
   total: number
@@ -11,8 +9,6 @@ interface DashboardStats {
   aiResolvedPercent: number
   avgResolutionMs: number | null
 }
-
-const api = axios.create({ baseURL: '/api', withCredentials: true })
 
 function formatDuration(ms: number): string {
   if (ms < 60_000) return `${Math.round(ms / 1000)}s`
@@ -27,36 +23,15 @@ function formatDuration(ms: number): string {
 }
 
 export default function DashboardPage() {
-  const navigate = useNavigate()
-  const { data: session } = useSession()
-  const isAdmin = (session?.user as SessionUser)?.role === 'admin'
-  const userName = session?.user?.name
-
   const { data: stats, isLoading, isError } = useQuery({
     queryKey: ['dashboard'],
     queryFn: () => api.get<DashboardStats>('/dashboard').then(r => r.data),
     refetchInterval: 30_000,
   })
 
-  async function handleSignOut() {
-    await signOut()
-    navigate('/login')
-  }
-
   return (
     <div className="page">
-      <nav className="navbar">
-        <div className="nav-left">
-          <span className="nav-brand">Helpdesk</span>
-          <a href="/dashboard" className="nav-link">Dashboard</a>
-          <a href="/tickets" className="nav-link">Tickets</a>
-          {isAdmin && <a href="/users" className="nav-link">Users</a>}
-        </div>
-        <div className="nav-user">
-          {userName && <span className="nav-name">{userName}</span>}
-          <button className="btn-outline" onClick={handleSignOut}>Sign out</button>
-        </div>
-      </nav>
+      <NavBar />
 
       <main className="main-content">
         <h1 className="dashboard-heading">Dashboard</h1>

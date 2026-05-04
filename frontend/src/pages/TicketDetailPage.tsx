@@ -1,9 +1,9 @@
-import { useState, useRef, useEffect } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useState, useEffect } from 'react'
+import { useParams, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useSession, signOut } from '../lib/auth-client'
-import type { SessionUser } from '../lib/auth-client'
 import axios from 'axios'
+import NavBar from '../components/NavBar'
+import api from '../lib/api'
 
 interface Message {
   id: string
@@ -33,15 +33,9 @@ interface Agent {
   name: string
 }
 
-const api = axios.create({ baseURL: '/api', withCredentials: true })
-
 export default function TicketDetailPage() {
   const { id } = useParams<{ id: string }>()
-  const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { data: session } = useSession()
-  const isAdmin = (session?.user as SessionUser)?.role === 'admin'
-  const userName = session?.user?.name
 
   const { data: ticket, isLoading, isError } = useQuery({
     queryKey: ['ticket', id],
@@ -49,13 +43,18 @@ export default function TicketDetailPage() {
     enabled: !!id,
   })
 
-  const { data: agents = [] } = useQuery({
+  const { data: agents = [], isLoading: agentsLoading, isError: agentsError } = useQuery({
     queryKey: ['agents'],
     queryFn: () => api.get<Agent[]>('/users/agents').then(r => r.data),
   })
 
   const [replyBody, setReplyBody] = useState('')
   const [summary, setSummary] = useState<string | null>(null)
+
+  // Clear stale summary whenever the ticket is updated (new reply, status/category change, etc.)
+  useEffect(() => {
+    setSummary(null)
+  }, [ticket?.updatedAt])
 
   // When ticket loads without a category, poll once after a delay so the
   // backend's fire-and-forget Gemma classification has time to finish.
@@ -66,7 +65,7 @@ export default function TicketDetailPage() {
       8000
     );
     return () => clearTimeout(timer);
-  }, [ticket?.id, ticket?.category])
+  }, [ticket?.id, ticket?.category, queryClient, id])
 
   const patchTicket = useMutation({
     mutationFn: (data: { assignedToId?: string | null; status?: string; category?: string | null }) =>
@@ -113,25 +112,9 @@ export default function TicketDetailPage() {
     onSuccess: (polished) => setReplyBody(polished),
   })
 
-  async function handleSignOut() {
-    await signOut()
-    navigate('/login')
-  }
-
   return (
     <div className="page">
-      <nav className="navbar">
-        <div className="nav-left">
-          <span className="nav-brand">Helpdesk</span>
-          <a href="/dashboard" className="nav-link">Dashboard</a>
-          <a href="/tickets" className="nav-link">Tickets</a>
-          {isAdmin && <a href="/users" className="nav-link">Users</a>}
-        </div>
-        <div className="nav-user">
-          {userName && <span className="nav-name">{userName}</span>}
-          <button className="btn-outline" onClick={handleSignOut}>Sign out</button>
-        </div>
-      </nav>
+      <NavBar />
 
       <main className="main-content">
         <Link to="/tickets" className="back-link">← Back to tickets</Link>
@@ -297,20 +280,34 @@ export default function TicketDetailPage() {
               </div>
               <div className="sidebar-field">
                 <label className="sidebar-label">Assigned To</label>
-                <select
-                  className="assign-select"
-                  value={ticket.assignedTo?.id ?? ''}
-                  disabled={patchTicket.isPending}
-                  onChange={e => patchTicket.mutate({ assignedToId: e.target.value || null })}
-                >
-                  <option value="">Unassigned</option>
-                  {agents.map(agent => (
-                    <option key={agent.id} value={agent.id}>{agent.name}</option>
-                  ))}
-                </select>
+                {agentsError ? (
+                  <p className="error" style={{ fontSize: '0.8rem' }}>Could not load agents</p>
+                ) : (
+                  <select
+                    className="assign-select"
+                    value={ticket.assignedTo?.id ?? ''}
+                    disabled={patchTicket.isPending || agentsLoading}
+                    onChange={e => patchTicket.mutate({ assignedToId: e.target.value || null })}
+                  >
+                    <option value="">Unassigned</option>
+                    {/* If assigned to a deleted/inactive user not in the active agents list, show a fallback */}
+                    {ticket.assignedTo && !agents.some(a => a.id === ticket.assignedTo!.id) && (
+                      <option value={ticket.assignedTo.id} disabled>
+                        {ticket.assignedTo.name} (inactive)
+                      </option>
+                    )}
+                    {agents.map(agent => (
+                      <option key={agent.id} value={agent.id}>{agent.name}</option>
+                    ))}
+                  </select>
+                )}
               </div>
               {patchTicket.isError && (
-                <p className="error" style={{ fontSize: '0.8rem' }}>Failed to save</p>
+                <p className="error" style={{ fontSize: '0.8rem' }}>
+                  {axios.isAxiosError(patchTicket.error)
+                    ? (patchTicket.error.response?.data?.error ?? 'Failed to save')
+                    : 'Failed to save'}
+                </p>
               )}
             </aside>
           </div>

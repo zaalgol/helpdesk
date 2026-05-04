@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   useReactTable,
@@ -8,9 +8,8 @@ import {
   type ColumnDef,
   type SortingState,
 } from '@tanstack/react-table'
-import { useSession, signOut } from '../lib/auth-client'
-import type { SessionUser } from '../lib/auth-client'
-import axios from 'axios'
+import NavBar from '../components/NavBar'
+import api from '../lib/api'
 
 interface Ticket {
   id: number
@@ -36,8 +35,6 @@ const CATEGORY_LABELS: Record<string, string> = {
   REFUND_REQUEST: 'Refund Request',
 }
 
-const api = axios.create({ baseURL: '/api', withCredentials: true })
-
 const columns: ColumnDef<Ticket>[] = [
   {
     accessorKey: 'id',
@@ -48,9 +45,9 @@ const columns: ColumnDef<Ticket>[] = [
     accessorKey: 'subject',
     header: 'Subject',
     cell: ({ row }) => (
-      <a href={`/tickets/${row.original.id}`} className="subject-link">
+      <Link to={`/tickets/${row.original.id}`} className="subject-link">
         {row.original.subject}
-      </a>
+      </Link>
     ),
   },
   {
@@ -154,10 +151,6 @@ function Pagination({
 }
 
 export default function TicketsPage() {
-  const navigate = useNavigate()
-  const { data: session } = useSession()
-  const isAdmin = (session?.user as SessionUser)?.role === 'admin'
-
   const [sorting, setSorting] = useState<SortingState>([{ id: 'createdAt', desc: true }])
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
@@ -206,11 +199,6 @@ export default function TicketsPage() {
     manualSorting: true,
   })
 
-  async function handleSignOut() {
-    await signOut()
-    navigate('/login')
-  }
-
   function clearFilters() {
     setSearchInput('')
     setSearch('')
@@ -220,14 +208,7 @@ export default function TicketsPage() {
 
   return (
     <div className="page">
-      <nav className="navbar">
-        <span className="nav-brand">Helpdesk</span>
-        <div className="nav-user">
-          <a href="/dashboard" className="nav-link">Dashboard</a>
-          {isAdmin && <a href="/users" className="nav-link">Users</a>}
-          <button className="btn-outline" onClick={handleSignOut}>Sign out</button>
-        </div>
-      </nav>
+      <NavBar />
 
       <main className="main-content">
         <div className="page-header">
@@ -280,12 +261,23 @@ export default function TicketsPage() {
                 {hg.headers.map(header => (
                   <th
                     key={header.id}
-                    onClick={header.column.getToggleSortingHandler()}
                     className={header.column.getCanSort() ? 'th-sortable' : ''}
+                    aria-sort={
+                      header.column.getIsSorted() === 'asc' ? 'ascending'
+                      : header.column.getIsSorted() === 'desc' ? 'descending'
+                      : undefined
+                    }
                   >
-                    {flexRender(header.column.columnDef.header, header.getContext())}
-                    {header.column.getCanSort() && (
-                      <SortIcon direction={header.column.getIsSorted()} />
+                    {header.column.getCanSort() ? (
+                      <button
+                        className="th-sort-btn"
+                        onClick={header.column.getToggleSortingHandler()}
+                      >
+                        {flexRender(header.column.columnDef.header, header.getContext())}
+                        <SortIcon direction={header.column.getIsSorted()} />
+                      </button>
+                    ) : (
+                      flexRender(header.column.columnDef.header, header.getContext())
                     )}
                   </th>
                 ))}

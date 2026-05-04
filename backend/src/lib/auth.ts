@@ -7,7 +7,7 @@ export const auth = betterAuth({
   database: prismaAdapter(prisma, {
     provider: 'postgresql',
   }),
-  trustedOrigins: (process.env.TRUSTED_ORIGINS ?? '').split(',').filter(Boolean),
+  trustedOrigins: (process.env.TRUSTED_ORIGINS ?? '').split(',').map(o => o.trim()).filter(Boolean),
   rateLimit: {
     enabled: process.env.NODE_ENV !== 'test',
   },

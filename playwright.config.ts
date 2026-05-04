@@ -38,7 +38,7 @@ export default defineConfig({
       // Backend — test instance on port 3001, never reuse dev server
       command: 'npm run dev:backend',
       url: 'http://localhost:3001/health',
-      reuseExistingServer: true,
+      reuseExistingServer: false,
       env: {
         ...process.env,
         NODE_ENV: 'test',
@@ -46,9 +46,12 @@ export default defineConfig({
     },
     {
       // Frontend — test instance on port 5174 (separate from dev's 5173)
+      // Set PLAYWRIGHT_REUSE_SERVER=true in your shell only when you want to
+      // deliberately reuse an already-running frontend (e.g. rapid local iteration).
+      // CI and normal test runs should always start fresh.
       command: 'npm run dev:frontend',
       url: 'http://localhost:5174',
-      reuseExistingServer: true,
+      reuseExistingServer: process.env.PLAYWRIGHT_REUSE_SERVER === 'true',
       env: {
         ...process.env,
         VITE_PORT: '5174',

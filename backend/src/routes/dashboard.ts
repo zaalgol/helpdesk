@@ -6,17 +6,21 @@ const router = Router();
 
 // GET /api/dashboard — aggregate stats for the dashboard
 router.get('/', requireAuth, async (_req, res) => {
-  const [total, open, aiResolved, resolved] = await Promise.all([
+  const [total, open, aiResolved, resolvedCount, resolved] = await Promise.all([
     prisma.ticket.count(),
     prisma.ticket.count({ where: { status: 'OPEN' } }),
-    prisma.ticket.count({ where: { resolvedByAi: true } }),
+    // Count AI-resolved tickets that are still in a resolved/closed state
+    prisma.ticket.count({ where: { resolvedByAi: true, status: { in: ['RESOLVED', 'CLOSED'] } } }),
+    prisma.ticket.count({ where: { status: { in: ['RESOLVED', 'CLOSED'] } } }),
+    // Only include tickets that are currently resolved/closed to exclude reopened tickets
     prisma.ticket.findMany({
-      where: { resolvedAt: { not: null } },
+      where: { resolvedAt: { not: null }, status: { in: ['RESOLVED', 'CLOSED'] } },
       select: { createdAt: true, resolvedAt: true },
     }),
   ]);
 
-  const aiResolvedPercent = total > 0 ? Math.round((aiResolved / total) * 100 * 10) / 10 : 0;
+  // AI resolution rate = AI-resolved / all resolved (not all tickets)
+  const aiResolvedPercent = resolvedCount > 0 ? Math.round((aiResolved / resolvedCount) * 100 * 10) / 10 : 0;
 
   const avgResolutionMs =
     resolved.length > 0

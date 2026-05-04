@@ -1,8 +1,9 @@
+import { useEffect } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 
-export const createSchema = z.object({
+const createSchema = z.object({
   name: z.string().min(3, 'Name must be at least 3 characters'),
   email: z.string().email('Invalid email address'),
   password: z.string().min(8, 'Password must be at least 8 characters'),
@@ -24,10 +25,18 @@ export default function CreateAgentModal({ onClose, onSubmit, serverError, isPen
     formState: { errors, isSubmitting },
   } = useForm<CreateForm>({ resolver: zodResolver(createSchema), mode: 'onChange' })
 
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !isPending) onClose()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [isPending, onClose])
+
   return (
     <div className="modal-backdrop">
-      <div className="modal">
-        <h2>Create Agent</h2>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="create-modal-title">
+        <h2 id="create-modal-title">Create Agent</h2>
         <form onSubmit={handleSubmit(onSubmit)} noValidate>
           <div className="field">
             <label htmlFor="name">Name</label>

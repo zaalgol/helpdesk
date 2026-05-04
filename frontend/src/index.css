@@ -154,6 +154,11 @@ p { margin: 0; }
   cursor: not-allowed;
 }
 
+/* ── Route loading placeholder ── */
+.loading-screen {
+  min-height: 100svh;
+}
+
 /* ── Navbar ── */
 .page {
   min-height: 100svh;
@@ -367,12 +372,23 @@ p { margin: 0; }
 
 /* ── Sortable table headers ── */
 .th-sortable {
-  cursor: pointer;
-  user-select: none;
   white-space: nowrap;
 }
 
-.th-sortable:hover {
+.th-sort-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.th-sort-btn:hover {
   color: var(--accent);
 }
 

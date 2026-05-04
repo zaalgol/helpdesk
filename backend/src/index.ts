@@ -13,75 +13,105 @@ import dashboardRouter from './routes/dashboard';
 import boss from './lib/boss';
 import { prisma } from './lib/prisma';
 import { classifyTicket, autoResolveTicket } from './lib/ollama';
+import { sendReplyEmail } from './lib/mailer';
 
 dotenv.config({ path: process.env.NODE_ENV === 'test' ? '.env.test' : '.env' });
 
-// Startup validation — fail fast if required env vars are missing
-const REQUIRED_ENV_VARS = ['DATABASE_URL', 'BETTER_AUTH_SECRET', 'BETTER_AUTH_URL', 'TRUSTED_ORIGINS', 'SENDGRID_API_KEY', 'SENDGRID_FROM_EMAIL'];
-const missing = REQUIRED_ENV_VARS.filter((key) => !process.env[key]);
-if (missing.length > 0) {
-  console.error(`Missing required environment variables: ${missing.join(', ')}`);
-  process.exit(1);
-}
+// Core vars required for all environments; email vars are validated at send time
+const REQUIRED_ENV_VARS = ['DATABASE_URL', 'BETTER_AUTH_SECRET', 'BETTER_AUTH_URL', 'TRUSTED_ORIGINS'];
 
-const app = express();
-const PORT = process.env.PORT || 3000;
+// createApp builds middleware and routes without side effects.
+// Export it so integration tests can import the app without starting workers or listening.
+export function createApp() {
+  const app = express();
 
-// Security headers
-app.use(helmet());
+  // Security headers
+  app.use(helmet());
 
-// CORS — driven by TRUSTED_ORIGINS env var (comma-separated, each must be a valid URL)
-const allowedOrigins = process.env.TRUSTED_ORIGINS!.split(',').map((o) => {
-  const trimmed = o.trim();
-  try {
-    new URL(trimmed);
-    return trimmed;
-  } catch {
-    throw new Error(`Invalid TRUSTED_ORIGINS entry (not a valid URL): "${trimmed}"`);
+  // CORS — driven by TRUSTED_ORIGINS env var (comma-separated, each must be a valid URL)
+  const allowedOrigins = process.env.TRUSTED_ORIGINS!.split(',').map((o) => {
+    const trimmed = o.trim();
+    try {
+      new URL(trimmed);
+      return trimmed;
+    } catch {
+      throw new Error(`Invalid TRUSTED_ORIGINS entry (not a valid URL): "${trimmed}"`);
+    }
+  });
+  app.use(cors({ origin: allowedOrigins, credentials: true }));
+
+  // Rate limiting — disabled in test to avoid flaky tests
+  if (process.env.NODE_ENV !== 'test') {
+    const authLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000, // 15 minutes
+      max: 20,
+      message: { error: 'Too many requests, please try again later.' },
+      standardHeaders: true,
+      legacyHeaders: false,
+    });
+    app.use('/api/auth', authLimiter);
+
+    const apiLimiter = rateLimit({
+      windowMs: 60 * 1000, // 1 minute
+      max: 60,
+      message: { error: 'Too many requests, please try again later.' },
+      standardHeaders: true,
+      legacyHeaders: false,
+    });
+    app.use('/api/users', apiLimiter);
+    app.use('/api/tickets', apiLimiter);
+
+    // Stricter limiter for AI endpoints — these are expensive and slow
+    const aiLimiter = rateLimit({
+      windowMs: 60 * 1000, // 1 minute
+      max: 10,
+      message: { error: 'Too many AI requests, please try again later.' },
+      standardHeaders: true,
+      legacyHeaders: false,
+    });
+    app.use('/api/ai', aiLimiter);
+
+    // Webhook limiter — public endpoint, protect against spam
+    const webhookLimiter = rateLimit({
+      windowMs: 60 * 1000, // 1 minute
+      max: 30,
+      message: { error: 'Too many requests, please try again later.' },
+      standardHeaders: true,
+      legacyHeaders: false,
+    });
+    app.use('/api/webhooks', webhookLimiter);
   }
-});
-app.use(cors({ origin: allowedOrigins, credentials: true }));
 
-// Rate limiting — disabled in test to avoid flaky tests
-if (process.env.NODE_ENV !== 'test') {
-  const authLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 20,
-    message: { error: 'Too many requests, please try again later.' },
-    standardHeaders: true,
-    legacyHeaders: false,
-  });
-  app.use('/api/auth', authLimiter);
+  // Better Auth must be mounted before express.json()
+  app.all('/api/auth/{*any}', toNodeHandler(auth));
 
-  const apiLimiter = rateLimit({
-    windowMs: 60 * 1000, // 1 minute
-    max: 60,
-    message: { error: 'Too many requests, please try again later.' },
-    standardHeaders: true,
-    legacyHeaders: false,
+  // Limit request body size to prevent DoS via oversized payloads
+  app.use(express.json({ limit: '10kb' }));
+
+  app.use('/api/users', usersRouter);
+  app.use('/api/tickets', ticketsRouter);
+  app.use('/api/ai', aiRouter);
+  app.use('/api/webhooks', webhooksRouter);
+  app.use('/api/dashboard', dashboardRouter);
+
+  app.get('/health', (_req, res) => {
+    res.json({ status: 'ok' });
   });
-  app.use('/api/users', apiLimiter);
-  app.use('/api/tickets', apiLimiter);
-  app.use('/api/ai', apiLimiter);
+
+  return app;
 }
-
-// Better Auth must be mounted before express.json()
-app.all('/api/auth/{*any}', toNodeHandler(auth));
-
-// Limit request body size to prevent DoS via oversized payloads
-app.use(express.json({ limit: '10kb' }));
-
-app.use('/api/users', usersRouter);
-app.use('/api/tickets', ticketsRouter);
-app.use('/api/ai', aiRouter);
-app.use('/api/webhooks', webhooksRouter);
-app.use('/api/dashboard', dashboardRouter);
-
-app.get('/health', (_req, res) => {
-  res.json({ status: 'ok' });
-});
 
 async function start() {
+  // Fail fast if required env vars are missing
+  const missing = REQUIRED_ENV_VARS.filter((key) => !process.env[key]);
+  if (missing.length > 0) {
+    console.error(`Missing required environment variables: ${missing.join(', ')}`);
+    process.exit(1);
+  }
+
+  const app = createApp();
+  const PORT = process.env.PORT || 3000;
+
   await boss.start();
 
   await boss.createQueue('classify-ticket');
@@ -92,10 +122,16 @@ async function start() {
     { pollingIntervalSeconds: 5 },
     async ([job]) => {
       const { ticketId, subject, body } = job.data;
+
+      // Re-read ticket to guard against race with manual categorization
+      const current = await prisma.ticket.findUnique({ where: { id: ticketId } });
+      if (!current || current.category !== null) return;
+
       const category = await classifyTicket(subject, body);
       if (category) {
-        await prisma.ticket.update({ where: { id: ticketId }, data: { category } });
-        console.log(`[classify-ticket] ticket #${ticketId} → ${category}`);
+        // Conditional update — only applies if category is still null
+        await prisma.ticket.updateMany({ where: { id: ticketId, category: null }, data: { category } });
+        console.log(`[classify-ticket] ticket #${ticketId} -> ${category}`);
       }
     },
   );
@@ -105,15 +141,24 @@ async function start() {
     { pollingIntervalSeconds: 5 },
     async ([job]) => {
       const { ticketId, subject, body, senderName } = job.data;
+
+      // Re-read ticket to guard against race with agent action
+      const current = await prisma.ticket.findUnique({
+        where: { id: ticketId },
+        include: { messages: { take: 1 } },
+      });
+      if (!current || current.status !== 'OPEN' || current.messages.length > 0) return;
+
       const result = await autoResolveTicket(subject, body, senderName);
-      console.log(`[auto-resolve-ticket] ticket #${ticketId} → ${result.action}`);
+      console.log(`[auto-resolve-ticket] ticket #${ticketId} -> ${result.action}`);
 
       if (result.action === 'RESOLVE') {
+        const fromEmail = process.env.SENDGRID_FROM_EMAIL ?? 'support@helpdesk.com';
         await prisma.$transaction([
           prisma.message.create({
             data: {
               body: result.reply,
-              fromEmail: 'support@helpdesk.com',
+              fromEmail,
               sentByAgent: true,
               ticketId,
             },
@@ -123,13 +168,31 @@ async function start() {
             data: { status: 'RESOLVED', resolvedByAi: true, resolvedAt: new Date() },
           }),
         ]);
+        // Email the customer the AI-generated reply
+        sendReplyEmail({
+          to: current.senderEmail,
+          subject: current.subject,
+          body: result.reply,
+        }).catch(err => console.error('[auto-resolve-ticket] failed to send email for ticket', ticketId, err));
       }
     },
   );
 
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
+
+  // Graceful shutdown — allow in-flight requests and jobs to finish
+  async function shutdown() {
+    console.log('Shutting down...');
+    server.close(async () => {
+      await boss.stop();
+      await prisma.$disconnect();
+      process.exit(0);
+    });
+  }
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
 start().catch(err => {

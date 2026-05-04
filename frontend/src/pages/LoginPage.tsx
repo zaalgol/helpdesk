@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -14,6 +14,8 @@ type FormData = z.infer<typeof schema>
 
 export default function LoginPage() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const from = (location.state as { from?: Location })?.from?.pathname ?? '/'
   const [serverError, setServerError] = useState<string | null>(null)
   const [showPassword, setShowPassword] = useState(false)
 
@@ -25,12 +27,17 @@ export default function LoginPage() {
 
   async function onSubmit(data: FormData) {
     setServerError(null)
-    const { error } = await signIn.email(data)
-    if (error) {
-      setServerError(error.message ?? 'Sign in failed')
+    try {
+      const { error } = await signIn.email(data)
+      if (error) {
+        setServerError(error.message ?? 'Sign in failed')
+        return
+      }
+    } catch {
+      setServerError('Sign in failed. Please try again.')
       return
     }
-    navigate('/')
+    navigate(from, { replace: true })
   }
 
   return (

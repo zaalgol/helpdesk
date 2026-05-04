@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
+import type { Prisma } from '../generated/prisma/client';
 import { requireAuth } from '../middleware/auth.middleware';
 import { validate } from '../middleware/validate.middleware';
 import boss from '../lib/boss';
@@ -23,6 +24,11 @@ const VALID_STATUSES = ['OPEN', 'RESOLVED', 'CLOSED'] as const;
 const VALID_CATEGORIES = ['GENERAL_QUESTION', 'TECHNICAL_QUESTION', 'REFUND_REQUEST'] as const;
 
 const PAGE_SIZE = 20;
+
+// Ticket access model: pooled queue — all authenticated agents can read and
+// modify all tickets. There is no per-ticket ownership or assignment restriction.
+// Admin and agent roles have the same ticket access; only user management
+// (creating/editing/deleting agents) is admin-only.
 
 // GET /api/tickets — list tickets with sorting, search, filters, and pagination
 router.get('/', requireAuth, async (req, res) => {
@@ -55,11 +61,7 @@ router.get('/', requireAuth, async (req, res) => {
       : undefined;
 
   // Build where clause
-  const where: {
-    OR?: object[];
-    status?: string;
-    category?: string | null;
-  } = {};
+  const where: Prisma.TicketWhereInput = {};
 
   if (search) {
     const numId = parseInt(search, 10);
@@ -156,12 +158,27 @@ router.patch('/:id', requireAuth, validate(updateTicketSchema), async (req, res)
     return;
   }
 
+  // Validate assignment target: must be an active agent (not admin, not deleted)
+  if (req.body.assignedToId !== undefined && req.body.assignedToId !== null) {
+    const assignee = await prisma.user.findUnique({ where: { id: req.body.assignedToId } });
+    if (!assignee || assignee.deletedAt || assignee.role !== 'agent') {
+      res.status(400).json({ error: 'Assigned user must be an active agent' });
+      return;
+    }
+  }
+
   const resolvingNow =
     (req.body.status === 'RESOLVED' || req.body.status === 'CLOSED') && !exists.resolvedAt;
+  // Clear resolvedAt when a ticket is reopened so dashboard metrics stay accurate
+  const reopeningNow = req.body.status === 'OPEN' && exists.status !== 'OPEN';
 
   const ticket = await prisma.ticket.update({
     where: { id },
-    data: { ...req.body, ...(resolvingNow ? { resolvedAt: new Date() } : {}) },
+    data: {
+      ...req.body,
+      ...(resolvingNow ? { resolvedAt: new Date() } : {}),
+      ...(reopeningNow ? { resolvedAt: null } : {}),
+    },
     select: {
       id: true,
       subject: true,
@@ -204,9 +221,11 @@ router.post('/:id/messages', requireAuth, validate(createMessageSchema), async (
       ticketId: id,
       authorId: user.id,
     },
-    include: { author: { select: { id: true, name: true } } },
+    include: { author: { select: { id: true, name: true, role: true } } },
   });
 
+  // Replies and ticket status are separate agent actions — agents manually
+  // change status after deciding the ticket is handled.
   res.status(201).json(message);
 
   // Send reply email to the customer (fire-and-forget, don't block the response)

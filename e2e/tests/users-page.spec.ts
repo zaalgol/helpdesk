@@ -270,13 +270,13 @@ test.describe('Navigation — Users link visibility', () => {
   test('admin sees the "Users" nav link on the home page', async ({ page }) => {
     await login(page, 'admin@helpdesk.com', 'Admin1234!')
     await expect(page).toHaveURL('/')
-    await expect(page.locator('nav .nav-user a[href="/users"]')).toBeVisible()
-    await expect(page.locator('nav .nav-user a[href="/users"]')).toHaveText('Users')
+    await expect(page.locator('nav a[href="/users"]')).toBeVisible()
+    await expect(page.locator('nav a[href="/users"]')).toHaveText('Users')
   })
 
   test('agent does NOT see the "Users" nav link on the home page', async ({ page }) => {
     await login(page, 'agent@example.com', 'password123')
     await expect(page).toHaveURL('/')
-    await expect(page.locator('nav .nav-user a[href="/users"]')).not.toBeVisible()
+    await expect(page.locator('nav a[href="/users"]')).not.toBeVisible()
   })
 })

@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -35,10 +36,18 @@ export default function EditAgentModal({ user, onClose, onSubmit, serverError, i
     defaultValues: { name: user.name, email: user.email, password: '' },
   })
 
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !isPending) onClose()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [isPending, onClose])
+
   return (
     <div className="modal-backdrop">
-      <div className="modal">
-        <h2>Edit Agent</h2>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
+        <h2 id="edit-modal-title">Edit Agent</h2>
         <form onSubmit={handleSubmit(onSubmit)} noValidate>
           <div className="field">
             <label htmlFor="edit-name">Name</label>

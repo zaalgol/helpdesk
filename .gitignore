@@ -19,3 +19,7 @@ npm-debug.log*
 # OS
 .DS_Store
 Thumbs.db
+
+# Playwright artifacts
+playwright-report/
+e2e/test-results/

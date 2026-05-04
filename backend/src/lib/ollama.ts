@@ -1,8 +1,9 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-const OLLAMA_URL = 'http://localhost:11434/api/generate';
-const MODEL = 'gemma3:latest';
+const OLLAMA_URL = process.env.OLLAMA_URL ?? 'http://localhost:11434/api/generate';
+const MODEL = process.env.OLLAMA_MODEL ?? 'gemma3:latest';
+const OLLAMA_TIMEOUT_MS = 30_000;
 
 const KNOWLEDGE_BASE = readFileSync(
   join(__dirname, '..', '..', 'knowledge-base.md'),
@@ -13,14 +14,28 @@ const CATEGORIES = ['GENERAL_QUESTION', 'TECHNICAL_QUESTION', 'REFUND_REQUEST'] 
 type TicketCategory = typeof CATEGORIES[number];
 
 export async function callOllama(prompt: string): Promise<string | null> {
-  const res = await fetch(OLLAMA_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: MODEL, prompt, stream: false }),
-  });
-  if (!res.ok) return null;
-  const data = (await res.json()) as { response?: string };
-  return data.response?.trim() ?? null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), OLLAMA_TIMEOUT_MS);
+  try {
+    const res = await fetch(OLLAMA_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: MODEL, prompt, stream: false }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { response?: string };
+    return data.response?.trim() ?? null;
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') {
+      console.error('[ollama] request timed out after', OLLAMA_TIMEOUT_MS, 'ms');
+    } else {
+      console.error('[ollama] request failed:', (err as Error).message);
+    }
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export type AutoResolveResult =
@@ -65,8 +80,9 @@ export async function autoResolveTicket(
   if (upper.startsWith('ESCALATE')) return { action: 'ESCALATE' };
   if (upper.startsWith('NO_MATCH')) return { action: 'NO_MATCH' };
   if (upper.startsWith('RESOLVE')) {
-    // Strip the leading "RESOLVE" token and any whitespace/newline after it
     const reply = result.trimStart().replace(/^RESOLVE\s*/i, '').trim();
+    // Reject implausibly short or suspiciously long replies
+    if (reply.length < 20 || reply.length > 3000) return { action: 'NO_MATCH' };
     return { action: 'RESOLVE', reply };
   }
 
@@ -87,7 +103,7 @@ export async function classifyTicket(subject: string, body: string): Promise<Tic
   const result = await callOllama(prompt);
   if (!result) return null;
 
-  // Extract just the category token in case Gemma adds surrounding text
-  const match = CATEGORIES.find(c => result.toUpperCase().includes(c));
-  return match ?? null;
+  // Exact match only — partial matches risk accepting "not REFUND_REQUEST" style responses
+  const normalized = result.trim().toUpperCase() as TicketCategory;
+  return CATEGORIES.includes(normalized) ? normalized : null;
 }

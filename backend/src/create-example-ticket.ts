@@ -174,6 +174,7 @@ const TICKETS = [
 
 async function main() {
   for (const t of TICKETS) {
+    const isResolved = t.status === 'RESOLVED' || t.status === 'CLOSED';
     const ticket = await prisma.ticket.create({
       data: {
         subject: t.subject,
@@ -182,6 +183,7 @@ async function main() {
         senderName: t.senderName,
         category: t.category,
         status: t.status,
+        resolvedAt: isResolved ? new Date() : undefined,
       },
     })
     console.log(`Created ticket #${ticket.id}: ${t.subject}`)
