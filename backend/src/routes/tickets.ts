@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middleware/auth.middleware';
 import { validate } from '../middleware/validate.middleware';
 import boss from '../lib/boss';
+import { sendReplyEmail } from '../lib/mailer';
 
 const updateTicketSchema = z.object({
   status: z.enum(['OPEN', 'RESOLVED', 'CLOSED']).optional(),
@@ -207,6 +208,13 @@ router.post('/:id/messages', requireAuth, validate(createMessageSchema), async (
   });
 
   res.status(201).json(message);
+
+  // Send reply email to the customer (fire-and-forget, don't block the response)
+  sendReplyEmail({
+    to: ticket.senderEmail,
+    subject: ticket.subject,
+    body: req.body.body,
+  }).catch(err => console.error('[mailer] failed to send reply email for ticket', id, err));
 });
 
 export default router;

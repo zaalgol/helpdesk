@@ -1,24 +1,41 @@
 import { Router } from 'express';
-import { z } from 'zod';
+import multer from 'multer';
+import Parse from '@sendgrid/inbound-mail-parser';
 import { prisma } from '../lib/prisma';
-import { validate } from '../middleware/validate.middleware';
 import boss from '../lib/boss';
 
-const inboundEmailSchema = z.object({
-  subject: z.string().min(1).max(500),
-  body: z.string().min(1).max(10000),
-  senderEmail: z.string().email(),
-  senderName: z.string().max(200).nullable().optional(),
-});
-
 const router = Router();
+const upload = multer();
 
-// POST /api/webhooks/inbound-email — simulate an inbound support email
-router.post('/inbound-email', validate(inboundEmailSchema), async (req, res) => {
-  const { subject, body, senderEmail, senderName = null } = req.body as z.infer<typeof inboundEmailSchema>;
+// POST /api/webhooks/inbound-email — receive inbound email from SendGrid Inbound Parse
+router.post('/inbound-email', upload.none(), async (req, res) => {
+  // Validate shared secret passed as ?secret= query param
+  if (!process.env.WEBHOOK_SECRET || req.query.secret !== process.env.WEBHOOK_SECRET) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+
+  // Parse multipart form fields sent by SendGrid
+  const parser = new Parse(
+    { keys: ['from', 'subject', 'text', 'html'] },
+    { body: req.body, files: (req as any).files ?? [] },
+  );
+  const data = parser.keyValues();
+
+  // Extract sender email and optional name from "Name <email>" or bare "email"
+  const fromMatch = (data.from ?? '').match(/^(?:"?([^"<>]*)"?\s*)?<?([^<>\s]+@[^<>\s]+)>?$/);
+  const senderEmail = fromMatch?.[2]?.trim() ?? '';
+  const senderName = fromMatch?.[1]?.trim() || null;
+  const subject = (data.subject ?? '').trim();
+  const body = (data.text || data.html || '').trim();
+
+  if (!senderEmail || !subject || !body) {
+    res.status(400).json({ error: 'Missing required email fields' });
+    return;
+  }
 
   const ticket = await prisma.ticket.create({
-    data: { subject, body, senderEmail, senderName: senderName ?? null },
+    data: { subject, body, senderEmail, senderName },
   });
 
   await Promise.all([
