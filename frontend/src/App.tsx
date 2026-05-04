@@ -4,6 +4,7 @@ import HomePage from './pages/HomePage'
 import UsersPage from './pages/UsersPage'
 import TicketsPage from './pages/TicketsPage'
 import TicketDetailPage from './pages/TicketDetailPage'
+import DashboardPage from './pages/DashboardPage'
 import { useSession } from './lib/auth-client'
 import type { SessionUser } from './lib/auth-client'
 
@@ -36,6 +37,7 @@ export default function App() {
         <Route path="/login" element={<GuestRoute><LoginPage /></GuestRoute>} />
         <Route path="/" element={<ProtectedRoute><HomePage /></ProtectedRoute>} />
         <Route path="/users" element={<AdminRoute><UsersPage /></AdminRoute>} />
+        <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
         <Route path="/tickets" element={<ProtectedRoute><TicketsPage /></ProtectedRoute>} />
         <Route path="/tickets/:id" element={<ProtectedRoute><TicketDetailPage /></ProtectedRoute>} />
       </Routes>

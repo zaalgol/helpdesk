@@ -223,7 +223,7 @@ export default function TicketsPage() {
       <nav className="navbar">
         <span className="nav-brand">Helpdesk</span>
         <div className="nav-user">
-          <a href="/" className="nav-link">Dashboard</a>
+          <a href="/dashboard" className="nav-link">Dashboard</a>
           {isAdmin && <a href="/users" className="nav-link">Users</a>}
           <button className="btn-outline" onClick={handleSignOut}>Sign out</button>
         </div>

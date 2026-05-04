@@ -127,7 +127,7 @@ export default function UsersPage() {
       <nav className="navbar">
         <span className="nav-brand">Helpdesk</span>
         <div className="nav-user">
-          <a href="/" className="nav-link">Dashboard</a>
+          <a href="/dashboard" className="nav-link">Dashboard</a>
           <a href="/tickets" className="nav-link">Tickets</a>
           <button className="btn-outline" onClick={handleSignOut}>Sign out</button>
         </div>

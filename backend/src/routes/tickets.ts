@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middleware/auth.middleware';
 import { validate } from '../middleware/validate.middleware';
+import boss from '../lib/boss';
 
 const updateTicketSchema = z.object({
   status: z.enum(['OPEN', 'RESOLVED', 'CLOSED']).optional(),
@@ -120,6 +121,24 @@ router.get('/:id', requireAuth, async (req, res) => {
   }
 
   res.json(ticket);
+
+  // Enqueue classification job if not yet categorised (deduped by ticket ID)
+  if (!ticket.category) {
+    boss.send(
+      'classify-ticket',
+      { ticketId: id, subject: ticket.subject, body: ticket.body },
+      { singletonKey: `classify-ticket-${id}`, retryLimit: 3, retryDelay: 10 },
+    ).catch(err => console.error('[classify-ticket] enqueue failed for ticket', id, err));
+  }
+
+  // Enqueue auto-resolve job for fresh open tickets with no replies yet (deduped by ticket ID)
+  if (ticket.status === 'OPEN' && ticket.messages.length === 0) {
+    boss.send(
+      'auto-resolve-ticket',
+      { ticketId: id, subject: ticket.subject, body: ticket.body, senderName: ticket.senderName },
+      { singletonKey: `auto-resolve-ticket-${id}`, retryLimit: 2, retryDelay: 15 },
+    ).catch(err => console.error('[auto-resolve-ticket] enqueue failed for ticket', id, err));
+  }
 });
 
 // PATCH /api/tickets/:id — update status and/or category
@@ -136,9 +155,12 @@ router.patch('/:id', requireAuth, validate(updateTicketSchema), async (req, res)
     return;
   }
 
+  const resolvingNow =
+    (req.body.status === 'RESOLVED' || req.body.status === 'CLOSED') && !exists.resolvedAt;
+
   const ticket = await prisma.ticket.update({
     where: { id },
-    data: req.body,
+    data: { ...req.body, ...(resolvingNow ? { resolvedAt: new Date() } : {}) },
     select: {
       id: true,
       subject: true,

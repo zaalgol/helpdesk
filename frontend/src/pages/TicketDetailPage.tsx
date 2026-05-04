@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSession, signOut } from '../lib/auth-client'
@@ -55,6 +55,18 @@ export default function TicketDetailPage() {
   })
 
   const [replyBody, setReplyBody] = useState('')
+  const [summary, setSummary] = useState<string | null>(null)
+
+  // When ticket loads without a category, poll once after a delay so the
+  // backend's fire-and-forget Gemma classification has time to finish.
+  useEffect(() => {
+    if (!ticket || ticket.category !== null) return;
+    const timer = setTimeout(
+      () => queryClient.invalidateQueries({ queryKey: ['ticket', id] }),
+      8000
+    );
+    return () => clearTimeout(timer);
+  }, [ticket?.id, ticket?.category])
 
   const patchTicket = useMutation({
     mutationFn: (data: { assignedToId?: string | null; status?: string; category?: string | null }) =>
@@ -71,6 +83,36 @@ export default function TicketDetailPage() {
     },
   })
 
+  const summarizeTicket = useMutation({
+    mutationFn: () =>
+      api.post<{ summary: string }>('/ai/summarize-ticket', {
+        ticketSubject: ticket!.subject,
+        ticketBody: ticket!.body,
+        senderName: ticket!.senderName,
+        messages: ticket!.messages.map(m => ({
+          author: m.author?.name ?? m.fromEmail,
+          body: m.body,
+          sentByAgent: m.sentByAgent,
+        })),
+      }).then(r => r.data.summary),
+    onSuccess: (text) => setSummary(text),
+  })
+
+  const polishReply = useMutation({
+    mutationFn: (body: string) =>
+      api.post<{ body: string }>('/ai/polish-reply', {
+        body,
+        customerName: ticket!.senderName ?? ticket!.senderEmail,
+        ticketSubject: ticket!.subject,
+        ticketBody: ticket!.body,
+        previousReplies: ticket!.messages.map(m => ({
+          author: m.author?.name ?? m.fromEmail,
+          body: m.body,
+        })),
+      }).then(r => r.data.body),
+    onSuccess: (polished) => setReplyBody(polished),
+  })
+
   async function handleSignOut() {
     await signOut()
     navigate('/login')
@@ -81,6 +123,7 @@ export default function TicketDetailPage() {
       <nav className="navbar">
         <div className="nav-left">
           <span className="nav-brand">Helpdesk</span>
+          <a href="/dashboard" className="nav-link">Dashboard</a>
           <a href="/tickets" className="nav-link">Tickets</a>
           {isAdmin && <a href="/users" className="nav-link">Users</a>}
         </div>
@@ -155,6 +198,33 @@ export default function TicketDetailPage() {
                   </div>
                 ))}
 
+                {/* Summarize section */}
+                <div className="summary-section">
+                  <button
+                    className="btn-outline btn-summarize"
+                    disabled={summarizeTicket.isPending}
+                    onClick={() => summarizeTicket.mutate()}
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.582a.5.5 0 0 1 0 .963L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>
+                      <path d="M20 3v4"/><path d="M22 5h-4"/>
+                      <path d="M4 17v2"/><path d="M5 18H3"/>
+                    </svg>
+                    {summarizeTicket.isPending ? 'Summarizing…' : summary ? 'Re-summarize' : 'Summarize'}
+                  </button>
+                  {summarizeTicket.isError && (
+                    <p className="error" style={{ fontSize: '0.85rem' }}>
+                      Failed to summarize. Make sure Ollama is running.
+                    </p>
+                  )}
+                  {summary && (
+                    <div className="summary-card">
+                      <span className="summary-card-label">AI Summary</span>
+                      <p className="summary-card-body">{summary}</p>
+                    </div>
+                  )}
+                </div>
+
                 {/* Reply form */}
                 <div className="reply-form">
                   <h2 className="ticket-messages-heading">Add a Reply</h2>
@@ -164,21 +234,34 @@ export default function TicketDetailPage() {
                     value={replyBody}
                     onChange={e => setReplyBody(e.target.value)}
                     rows={4}
-                    disabled={sendReply.isPending}
+                    disabled={sendReply.isPending || polishReply.isPending}
                   />
                   {sendReply.isError && (
                     <p className="error" style={{ fontSize: '0.85rem', marginTop: '0.4rem' }}>
                       Failed to send reply.
                     </p>
                   )}
-                  <button
-                    className="btn-primary"
-                    style={{ marginTop: '0.75rem' }}
-                    disabled={!replyBody.trim() || sendReply.isPending}
-                    onClick={() => sendReply.mutate(replyBody.trim())}
-                  >
-                    {sendReply.isPending ? 'Sending…' : 'Send Reply'}
-                  </button>
+                  {polishReply.isError && (
+                    <p className="error" style={{ fontSize: '0.85rem', marginTop: '0.4rem' }}>
+                      Failed to polish reply. Make sure Ollama is running.
+                    </p>
+                  )}
+                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
+                    <button
+                      className="btn-outline"
+                      disabled={!replyBody.trim() || polishReply.isPending || sendReply.isPending}
+                      onClick={() => polishReply.mutate(replyBody.trim())}
+                    >
+                      {polishReply.isPending ? 'Polishing…' : 'Polish'}
+                    </button>
+                    <button
+                      className="btn-primary"
+                      disabled={!replyBody.trim() || sendReply.isPending || polishReply.isPending}
+                      onClick={() => sendReply.mutate(replyBody.trim())}
+                    >
+                      {sendReply.isPending ? 'Sending…' : 'Send Reply'}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

@@ -7,6 +7,12 @@ import { toNodeHandler } from 'better-auth/node';
 import { auth } from './lib/auth';
 import usersRouter from './routes/users';
 import ticketsRouter from './routes/tickets';
+import aiRouter from './routes/ai';
+import webhooksRouter from './routes/webhooks';
+import dashboardRouter from './routes/dashboard';
+import boss from './lib/boss';
+import { prisma } from './lib/prisma';
+import { classifyTicket, autoResolveTicket } from './lib/ollama';
 
 dotenv.config({ path: process.env.NODE_ENV === 'test' ? '.env.test' : '.env' });
 
@@ -56,6 +62,7 @@ if (process.env.NODE_ENV !== 'test') {
   });
   app.use('/api/users', apiLimiter);
   app.use('/api/tickets', apiLimiter);
+  app.use('/api/ai', apiLimiter);
 }
 
 // Better Auth must be mounted before express.json()
@@ -66,11 +73,66 @@ app.use(express.json({ limit: '10kb' }));
 
 app.use('/api/users', usersRouter);
 app.use('/api/tickets', ticketsRouter);
+app.use('/api/ai', aiRouter);
+app.use('/api/webhooks', webhooksRouter);
+app.use('/api/dashboard', dashboardRouter);
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok' });
 });
 
-app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
+async function start() {
+  await boss.start();
+
+  await boss.createQueue('classify-ticket');
+  await boss.createQueue('auto-resolve-ticket');
+
+  await boss.work<{ ticketId: number; subject: string; body: string }>(
+    'classify-ticket',
+    { pollingIntervalSeconds: 5 },
+    async ([job]) => {
+      const { ticketId, subject, body } = job.data;
+      const category = await classifyTicket(subject, body);
+      if (category) {
+        await prisma.ticket.update({ where: { id: ticketId }, data: { category } });
+        console.log(`[classify-ticket] ticket #${ticketId} → ${category}`);
+      }
+    },
+  );
+
+  await boss.work<{ ticketId: number; subject: string; body: string; senderName: string | null }>(
+    'auto-resolve-ticket',
+    { pollingIntervalSeconds: 5 },
+    async ([job]) => {
+      const { ticketId, subject, body, senderName } = job.data;
+      const result = await autoResolveTicket(subject, body, senderName);
+      console.log(`[auto-resolve-ticket] ticket #${ticketId} → ${result.action}`);
+
+      if (result.action === 'RESOLVE') {
+        await prisma.$transaction([
+          prisma.message.create({
+            data: {
+              body: result.reply,
+              fromEmail: 'support@helpdesk.com',
+              sentByAgent: true,
+              ticketId,
+            },
+          }),
+          prisma.ticket.update({
+            where: { id: ticketId },
+            data: { status: 'RESOLVED', resolvedByAi: true, resolvedAt: new Date() },
+          }),
+        ]);
+      }
+    },
+  );
+
+  app.listen(PORT, () => {
+    console.log(`Server running on http://localhost:${PORT}`);
+  });
+}
+
+start().catch(err => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
 });

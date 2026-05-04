@@ -23,6 +23,7 @@
     "express-rate-limit": "^8.4.1",
     "helmet": "^8.1.0",
     "pg": "^8.20.0",
+    "pg-boss": "^12.18.2",
     "zod": "^4.4.1"
   },
   "devDependencies": {
