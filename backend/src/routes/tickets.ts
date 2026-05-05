@@ -101,7 +101,7 @@ router.get('/', requireAuth, async (req, res) => {
 
 // GET /api/tickets/:id — get single ticket with messages
 router.get('/:id', requireAuth, async (req, res) => {
-  const id = parseInt(req.params.id, 10);
+  const id = parseInt(req.params.id as string, 10);
   if (isNaN(id)) {
     res.status(400).json({ error: 'Invalid ticket ID' });
     return;
@@ -146,7 +146,7 @@ router.get('/:id', requireAuth, async (req, res) => {
 
 // PATCH /api/tickets/:id — update status and/or category
 router.patch('/:id', requireAuth, validate(updateTicketSchema), async (req, res) => {
-  const id = parseInt(req.params.id, 10);
+  const id = parseInt(req.params.id as string, 10);
   if (isNaN(id)) {
     res.status(400).json({ error: 'Invalid ticket ID' });
     return;
@@ -200,7 +200,7 @@ const createMessageSchema = z.object({
 
 // POST /api/tickets/:id/messages — add a reply to a ticket
 router.post('/:id/messages', requireAuth, validate(createMessageSchema), async (req, res) => {
-  const id = parseInt(req.params.id, 10);
+  const id = parseInt(req.params.id as string, 10);
   if (isNaN(id)) {
     res.status(400).json({ error: 'Invalid ticket ID' });
     return;

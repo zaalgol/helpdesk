@@ -84,7 +84,7 @@ router.post('/', requireAdmin, validate(createUserSchema), async (req, res) => {
 
 // PATCH /api/users/:id — update an agent (admin only)
 router.patch('/:id', requireAdmin, validate(updateUserSchema), async (req, res) => {
-  const { id } = req.params;
+  const id = req.params.id as string;
   const { name, email, password } = req.body;
 
   const user = await prisma.user.findUnique({ where: { id } });
@@ -133,7 +133,7 @@ router.patch('/:id', requireAdmin, validate(updateUserSchema), async (req, res) 
 
 // DELETE /api/users/:id — soft-delete an agent (admin only)
 router.delete('/:id', requireAdmin, async (req, res) => {
-  const { id } = req.params;
+  const id = req.params.id as string;
 
   const user = await prisma.user.findUnique({ where: { id } });
   if (!user || user.deletedAt) {

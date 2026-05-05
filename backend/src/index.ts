@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import dotenv from 'dotenv';
+import path from 'path';
 import rateLimit from 'express-rate-limit';
 import { toNodeHandler } from 'better-auth/node';
 import { auth } from './lib/auth';
@@ -25,8 +26,19 @@ const REQUIRED_ENV_VARS = ['DATABASE_URL', 'BETTER_AUTH_SECRET', 'BETTER_AUTH_UR
 export function createApp() {
   const app = express();
 
-  // Security headers
-  app.use(helmet());
+  // Security headers — CSP is configured to allow Google Fonts (used by the frontend)
+  app.use(helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+        fontSrc: ["'self'", "https://fonts.gstatic.com"],
+        imgSrc: ["'self'", "data:", "blob:"],
+        connectSrc: ["'self'"],
+      },
+    },
+  }));
 
   // CORS — driven by TRUSTED_ORIGINS env var (comma-separated, each must be a valid URL)
   const allowedOrigins = process.env.TRUSTED_ORIGINS!.split(',').map((o) => {
@@ -97,6 +109,16 @@ export function createApp() {
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok' });
   });
+
+  // In production: serve the built frontend SPA and fall back to index.html
+  // so that client-side routes (e.g. /tickets/123) are handled by React Router.
+  if (process.env.NODE_ENV === 'production') {
+    const frontendDist = path.join(__dirname, '..', '..', 'frontend', 'dist');
+    app.use(express.static(frontendDist));
+    app.get('/{*any}', (_req, res) => {
+      res.sendFile(path.join(frontendDist, 'index.html'));
+    });
+  }
 
   return app;
 }
