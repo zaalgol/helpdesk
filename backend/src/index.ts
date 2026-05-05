@@ -13,18 +13,20 @@ import webhooksRouter from './routes/webhooks';
 import dashboardRouter from './routes/dashboard';
 import boss from './lib/boss';
 import { prisma } from './lib/prisma';
+import { getPublicBaseUrl, getTrustedOrigins } from './lib/env';
 import { classifyTicket, autoResolveTicket } from './lib/ollama';
 import { sendReplyEmail } from './lib/mailer';
 
 dotenv.config({ path: process.env.NODE_ENV === 'test' ? '.env.test' : '.env' });
 
 // Core vars required for all environments; email vars are validated at send time
-const REQUIRED_ENV_VARS = ['DATABASE_URL', 'BETTER_AUTH_SECRET', 'BETTER_AUTH_URL', 'TRUSTED_ORIGINS'];
+const REQUIRED_ENV_VARS = ['DATABASE_URL', 'BETTER_AUTH_SECRET'];
 
 // createApp builds middleware and routes without side effects.
 // Export it so integration tests can import the app without starting workers or listening.
 export function createApp() {
   const app = express();
+  app.set('trust proxy', process.env.NODE_ENV === 'production' ? 1 : false);
 
   // Security headers — CSP is configured to allow Google Fonts (used by the frontend)
   app.use(helmet({
@@ -40,16 +42,8 @@ export function createApp() {
     },
   }));
 
-  // CORS — driven by TRUSTED_ORIGINS env var (comma-separated, each must be a valid URL)
-  const allowedOrigins = process.env.TRUSTED_ORIGINS!.split(',').map((o) => {
-    const trimmed = o.trim();
-    try {
-      new URL(trimmed);
-      return trimmed;
-    } catch {
-      throw new Error(`Invalid TRUSTED_ORIGINS entry (not a valid URL): "${trimmed}"`);
-    }
-  });
+  // CORS - defaults to the public app URL; TRUSTED_ORIGINS can add more.
+  const allowedOrigins = getTrustedOrigins();
   app.use(cors({ origin: allowedOrigins, credentials: true }));
 
   // Rate limiting — disabled in test to avoid flaky tests
@@ -126,6 +120,9 @@ export function createApp() {
 async function start() {
   // Fail fast if required env vars are missing
   const missing = REQUIRED_ENV_VARS.filter((key) => !process.env[key]);
+  if (!getPublicBaseUrl()) missing.push('BETTER_AUTH_URL or RAILWAY_PUBLIC_DOMAIN');
+  if (getTrustedOrigins().length === 0) missing.push('TRUSTED_ORIGINS or public app URL');
+
   if (missing.length > 0) {
     console.error(`Missing required environment variables: ${missing.join(', ')}`);
     process.exit(1);

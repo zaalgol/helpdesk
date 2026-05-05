@@ -2,12 +2,14 @@ import { betterAuth } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { prisma } from './prisma';
 import { Role } from '../enums/role.enum';
+import { getPublicBaseUrl, getTrustedOrigins } from './env';
 
 export const auth = betterAuth({
+  baseURL: getPublicBaseUrl(),
   database: prismaAdapter(prisma, {
     provider: 'postgresql',
   }),
-  trustedOrigins: (process.env.TRUSTED_ORIGINS ?? '').split(',').map(o => o.trim()).filter(Boolean),
+  trustedOrigins: getTrustedOrigins(),
   rateLimit: {
     enabled: process.env.NODE_ENV !== 'test',
   },
