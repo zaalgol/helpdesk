@@ -133,27 +133,57 @@ export default function TicketDetailPage() {
           <div className="ticket-layout">
             {/* ── Left: subject + meta + message thread ── */}
             <div className="ticket-main">
-              <h1 className="ticket-detail-subject">{ticket.subject}</h1>
-              <div className="ticket-inline-meta">
-                <p>
-                  <span className="inline-meta-label">From:</span>{' '}
+
+              {/* Header row: subject + status badge */}
+              <div className="ticket-header">
+                <h1 className="ticket-detail-subject">{ticket.subject}</h1>
+                <span className={`badge badge-status-${ticket.status.toLowerCase()}`}>
+                  {ticket.status.charAt(0) + ticket.status.slice(1).toLowerCase()}
+                </span>
+              </div>
+
+              {/* Inline meta row */}
+              <div className="ticket-meta-row">
+                <span>
+                  <strong>From:</strong>{' '}
                   {ticket.senderName
                     ? `${ticket.senderName} (${ticket.senderEmail})`
                     : ticket.senderEmail}
-                </p>
-                <p><span className="inline-meta-label">Created:</span> {new Date(ticket.createdAt).toLocaleString()}</p>
-                <p><span className="inline-meta-label">Updated:</span> {new Date(ticket.updatedAt).toLocaleString()}</p>
+                </span>
+                <span><strong>Created:</strong> {new Date(ticket.createdAt).toLocaleString()}</span>
+                <span><strong>Updated:</strong> {new Date(ticket.updatedAt).toLocaleString()}</span>
               </div>
 
-              {/* Original message card */}
-              <div className="message-card">
-                <div className="message-card-header">
-                  <span className="message-card-title">Message</span>
-                  {ticket.senderName && (
-                    <span className="message-card-from">From {ticket.senderName}</span>
-                  )}
-                </div>
-                <p className="message-card-body">{ticket.body}</p>
+              {/* Original message body */}
+              <div className="ticket-body-card">
+                <p className="ticket-body">{ticket.body}</p>
+              </div>
+
+              {/* Summarize — lives between body and replies */}
+              <div className="summary-section">
+                <button
+                  className="btn-outline btn-summarize"
+                  disabled={summarizeTicket.isPending}
+                  onClick={() => summarizeTicket.mutate()}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.582a.5.5 0 0 1 0 .963L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>
+                    <path d="M20 3v4"/><path d="M22 5h-4"/>
+                    <path d="M4 17v2"/><path d="M5 18H3"/>
+                  </svg>
+                  {summarizeTicket.isPending ? 'Summarizing…' : summary ? 'Re-summarize' : 'Summarize'}
+                </button>
+                {summarizeTicket.isError && (
+                  <p className="error" style={{ fontSize: '0.8125rem' }}>
+                    Failed to summarize. Make sure Ollama is running.
+                  </p>
+                )}
+                {summary && (
+                  <div className="summary-card">
+                    <span className="summary-card-label">AI Summary</span>
+                    <p className="summary-card-body">{summary}</p>
+                  </div>
+                )}
               </div>
 
               {/* Replies */}
@@ -164,49 +194,33 @@ export default function TicketDetailPage() {
                   <p className="no-replies">No replies yet.</p>
                 )}
 
-                {ticket.messages.map(msg => (
-                  <div key={msg.id} className="message-card">
-                    <div className="message-card-header">
-                      <span className="message-card-title">
-                        {msg.author?.name ?? msg.fromEmail}
-                      </span>
-                      <span className="message-card-from">
-                        {msg.author?.role === 'agent' || msg.author?.role === 'admin'
-                          ? `${msg.author.role.charAt(0).toUpperCase() + msg.author.role.slice(1)} · `
-                          : ''}
-                        {new Date(msg.createdAt).toLocaleString()}
-                      </span>
+                {ticket.messages.map(msg => {
+                  const isAgent = msg.sentByAgent
+                  const authorLabel = isAgent
+                    ? (msg.author?.role === 'admin' ? 'Admin' : 'Agent')
+                    : 'Customer'
+                  return (
+                    <div key={msg.id} className="reply-card">
+                      <div className="reply-card-header">
+                        <div className={`reply-avatar${isAgent ? ' reply-avatar--agent' : ''}`}>
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                            <circle cx="12" cy="7" r="4"/>
+                          </svg>
+                        </div>
+                        <div className="reply-author-info">
+                          <span className="reply-author-name">
+                            {msg.author?.name ?? msg.fromEmail}
+                          </span>
+                          <span className="reply-author-meta">
+                            {authorLabel} · {new Date(msg.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                      </div>
+                      <p className="reply-body">{msg.body}</p>
                     </div>
-                    <p className="message-card-body">{msg.body}</p>
-                  </div>
-                ))}
-
-                {/* Summarize section */}
-                <div className="summary-section">
-                  <button
-                    className="btn-outline btn-summarize"
-                    disabled={summarizeTicket.isPending}
-                    onClick={() => summarizeTicket.mutate()}
-                  >
-                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.582a.5.5 0 0 1 0 .963L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>
-                      <path d="M20 3v4"/><path d="M22 5h-4"/>
-                      <path d="M4 17v2"/><path d="M5 18H3"/>
-                    </svg>
-                    {summarizeTicket.isPending ? 'Summarizing…' : summary ? 'Re-summarize' : 'Summarize'}
-                  </button>
-                  {summarizeTicket.isError && (
-                    <p className="error" style={{ fontSize: '0.85rem' }}>
-                      Failed to summarize. Make sure Ollama is running.
-                    </p>
-                  )}
-                  {summary && (
-                    <div className="summary-card">
-                      <span className="summary-card-label">AI Summary</span>
-                      <p className="summary-card-body">{summary}</p>
-                    </div>
-                  )}
-                </div>
+                  )
+                })}
 
                 {/* Reply form */}
                 <div className="reply-form">
@@ -220,12 +234,12 @@ export default function TicketDetailPage() {
                     disabled={sendReply.isPending || polishReply.isPending}
                   />
                   {sendReply.isError && (
-                    <p className="error" style={{ fontSize: '0.85rem', marginTop: '0.4rem' }}>
+                    <p className="error" style={{ fontSize: '0.8125rem', marginTop: '0.4rem' }}>
                       Failed to send reply.
                     </p>
                   )}
                   {polishReply.isError && (
-                    <p className="error" style={{ fontSize: '0.85rem', marginTop: '0.4rem' }}>
+                    <p className="error" style={{ fontSize: '0.8125rem', marginTop: '0.4rem' }}>
                       Failed to polish reply. Make sure Ollama is running.
                     </p>
                   )}
@@ -249,7 +263,7 @@ export default function TicketDetailPage() {
               </div>
             </div>
 
-            {/* ── Right: actions ── */}
+            {/* ── Right: sidebar ── */}
             <aside className="ticket-sidebar">
               <div className="sidebar-field">
                 <label className="sidebar-label">Status</label>
@@ -290,7 +304,6 @@ export default function TicketDetailPage() {
                     onChange={e => patchTicket.mutate({ assignedToId: e.target.value || null })}
                   >
                     <option value="">Unassigned</option>
-                    {/* If assigned to a deleted/inactive user not in the active agents list, show a fallback */}
                     {ticket.assignedTo && !agents.some(a => a.id === ticket.assignedTo!.id) && (
                       <option value={ticket.assignedTo.id} disabled>
                         {ticket.assignedTo.name} (inactive)

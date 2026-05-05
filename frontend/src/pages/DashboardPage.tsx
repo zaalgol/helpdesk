@@ -40,8 +40,10 @@ export default function DashboardPage() {
           <div className="stats-grid">
             {Array.from({ length: 5 }).map((_, i) => (
               <div key={i} className="stat-card">
-                <div className="skeleton" style={{ height: '0.75rem', width: '60%' }} />
-                <div className="skeleton" style={{ height: '2.5rem', width: '40%', marginTop: '0.5rem' }} />
+                <div className="stat-card-header">
+                  <div className="skeleton" style={{ height: '0.75rem', width: '55%' }} />
+                </div>
+                <div className="skeleton" style={{ height: '2.25rem', width: '45%', marginTop: '0.25rem' }} />
               </div>
             ))}
           </div>
@@ -54,12 +56,18 @@ export default function DashboardPage() {
         {stats && (
           <div className="stats-grid">
             <div className="stat-card">
-              <span className="stat-card-label">Total Tickets</span>
+              <div className="stat-card-header">
+                <span className="stat-card-label">Total Tickets</span>
+                <span className="stat-card-icon">⊞</span>
+              </div>
               <span className="stat-card-value">{stats.total}</span>
             </div>
 
             <div className="stat-card">
-              <span className="stat-card-label">Open Tickets</span>
+              <div className="stat-card-header">
+                <span className="stat-card-label">Open Tickets</span>
+                <span className="stat-card-icon">◎</span>
+              </div>
               <span className="stat-card-value">{stats.open}</span>
               {stats.total > 0 && (
                 <span className="stat-card-sub">
@@ -69,18 +77,27 @@ export default function DashboardPage() {
             </div>
 
             <div className="stat-card">
-              <span className="stat-card-label">Resolved by AI</span>
+              <div className="stat-card-header">
+                <span className="stat-card-label">Resolved by AI</span>
+                <span className="stat-card-icon">⚙</span>
+              </div>
               <span className="stat-card-value accent">{stats.aiResolved}</span>
             </div>
 
             <div className="stat-card">
-              <span className="stat-card-label">AI Resolution Rate</span>
+              <div className="stat-card-header">
+                <span className="stat-card-label">AI Resolution Rate</span>
+                <span className="stat-card-icon">↗</span>
+              </div>
               <span className="stat-card-value accent">{stats.aiResolvedPercent}%</span>
               <span className="stat-card-sub">of all tickets</span>
             </div>
 
             <div className="stat-card">
-              <span className="stat-card-label">Avg Resolution Time</span>
+              <div className="stat-card-header">
+                <span className="stat-card-label">Avg Resolution Time</span>
+                <span className="stat-card-icon">◷</span>
+              </div>
               <span className="stat-card-value">
                 {stats.avgResolutionMs !== null ? formatDuration(stats.avgResolutionMs) : '—'}
               </span>

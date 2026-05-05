@@ -43,8 +43,12 @@ export default function LoginPage() {
   return (
     <div className="login-container">
       <div className="login-card">
-        <h1 className="login-title">Helpdesk</h1>
-        <p className="login-subtitle">Sign in to your account</p>
+        <div className="login-logo">
+          <span className="login-logo-mark">H</span>
+          <span className="login-logo-name">Helpdesk</span>
+        </div>
+        <h1 className="login-title">Welcome back</h1>
+        <p className="login-subtitle">Sign in to your account to continue</p>
 
         <form onSubmit={handleSubmit(onSubmit)} className="login-form">
           <div className="field">
